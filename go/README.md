@@ -2,12 +2,12 @@
 
 Go utilities for Standard Ranklist (srk).
 
-Supported srk versions: `>=0.3.0 <0.4.0`.
+Supported srk versions: `>=0.3.0 <0.5.0`.
 
 ## Install
 
 ```shell
-go get github.com/algoux/standard-ranklist-utils/go
+go get github.com/algoux/standard-ranklist-utils/go@v0.4.0
 ```
 
 ## Usage Sample
@@ -29,11 +29,19 @@ func main() {
 The map-based helpers mirror srk JSON closely. When using exported Go structs such as `RanklistRow`, convert them with
 `RanklistRowToMap` or `RanklistRowsToMaps` before passing them to ranklist helpers.
 
+## SRK 0.4.0
+
+The 0.4.0 utilities also accept 0.3.x ranklists. Existing tuple durations remain valid.
+For fractional seconds in new strings, prefer groups of three digits, e.g. `0:00:00.100`
+for 100 ms. Shorter forms such as `0:00:00.1` parse to the same value.
+
 ## Utilities
 
 ### formatters
 
-- `FormatTimeDuration`: Convert an srk `TimeDuration` between `ms`, `s`, `min`, `h`, and `d`.
+- `ParseTimeDuration` accepts a tuple or a signed `H:MM:SS` string with an optional 1–9 digit fraction.
+  It returns the value and declared unit. String fractions use `ms`, `us` or `ns` according to digit count.
+- `FormatTimeDuration`: Convert an srk `TimeDuration` between `ns`, `us`, `ms`, `s`, `m` / `min`, `h` and `d`.
 - `FormatTimeDurationChecked`: Convert an srk `TimeDuration` and return an error for invalid values.
 - `PreZeroFill`: Left-pad a number with zeroes for fixed-width display.
 - `SecToTimeStr`: Format elapsed seconds as a ranklist time string such as `1:02:03` or `1D 1:02:03`.
@@ -51,10 +59,32 @@ The map-based helpers mirror srk JSON closely. When using exported Go structs su
 
 ### ranklist
 
-- `SortRows`: Sort rows by ICPC solved count descending and penalty time ascending, with optional ranking-time precision.
+- `CanRegenerateRanklist` checks whether this SRK version and sorter support replay.
+- `GetSortedCalculatedRawSolutions` builds a chronological timeline from rows. For an accepted summary
+  without details, it reconstructs rejections from `tries` at the recorded acceptance time.
+- `FilterSolutionsUntil` returns the prefix of a sorted timeline up to and including a cutoff.
+- `CalculateProblemStatistics` counts accepted and submitted totals per problem from row summaries.
+- `SortRows`: Sort rows in place using `sortCriteria`. Pass the SRK `version` in the options for legacy defaults.
 - `RegenerateRanklistBySolutions`: Rebuild rows, scores, sorting, and problem statistics from solution tetrads.
 - `RegenerateRowsByIncrementalSolutions`: Apply incremental solution tetrads to existing rows and re-sort them.
 - `ConvertToStaticRanklist`: Add precomputed per-series rank values and segment indexes to each row.
+
+ICPC sorting in SRK 0.4.0 and standalone row sorting default to `scoreValue.desc`, `scoreTime.asc`, then `lastAccepted.asc`.
+Earlier ranklists default to the first two. An explicit list sets both order and tie criteria.
+The last acceptance is the latest first AC or FB across solved problems, excluding frozen results and
+repeat submissions. Static conversion preserves row order. The `score` sorter ties rows with equal
+score values regardless of time.
+
+Replay counts frozen submissions on unresolved problems. When a problem is solved, a previous `?`
+incurs no penalty by default. Omitting `?` from an explicit `noPenaltyResults` list makes it count.
+This fixes overcounted penalties on mixed frozen and accepted histories, including in 0.3.x data.
+
+When set, `rankingTimePrecision` converts total penalty and the last effective acceptance to the same unit.
+`rankingTimeRounding` rounds each value independently using `floor` (default), `ceil` or `round`.
+For example, equal totals and last solves at `1:32:09` and `1:32:59` tie under `min` with `floor`.
+With no ranking precision, both times retain their full precision and the rounding setting has no effect.
+These comparisons leave the displayed score and submission times unchanged. `timePrecision` and
+`timeRounding` still apply separately when computing each problem's contribution to the total.
 
 ### CCPC26 display order
 
@@ -80,7 +110,7 @@ original indexes break ties. AC and FB both count as accepted; rendering FB anon
 
 Thresholds support count OR ratio, official-only selection, `all`/`submitted`/`scored` denominators and
 `floor`/`ceil`/`round`. There are no implicit 50/0.2 thresholds. An empty threshold object is valid and reveals nothing.
-Numeric/time strings and booleans are not coerced into numbers. Native Go integer/float values, `json.Number`, and
+Numeric strings and booleans are rejected in numeric fields. Native Go integer/float values, `json.Number`, and
 `TimeDuration` are supported. Returned empty arrays are non-nil and encode as `[]`.
 
 ### diagnostics and patch
@@ -91,7 +121,7 @@ Numeric/time strings and booleans are not coerced into numbers. Native Go intege
 
 ### typed models
 
-- `TimeDuration`: Structured representation of an srk time duration with JSON marshal/unmarshal support.
+- `TimeDuration`: Unmarshal a JSON tuple or duration string. Marshaling emits the normalized tuple.
 - `RanklistRow`: Structured row model for Go callers that prefer typed values.
 - `RanklistRowToMap`: Convert one typed row into the map shape accepted by ranklist helpers.
 - `RanklistRowsToMaps`: Convert typed rows into the map shape accepted by ranklist helpers.

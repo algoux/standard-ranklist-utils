@@ -131,7 +131,7 @@ func TestCCPC26NativeAndInvalidDurations(t *testing.T) {
 			assertJSONEqual(t, GetCCPC26RowProblemOrder(statuses, CCPC26ProblemLayout{HiddenProblemIndexes: []int{0, 1}}), []int{1, 0})
 		})
 	}
-	for _, value := range []any{nil, true, false, "0", "1", math.NaN(), math.Inf(1), math.Inf(-1), json.Number("invalid"), -1} {
+	for _, value := range []any{nil, true, false, "0", "1", math.NaN(), math.Inf(1), math.Inf(-1), json.Number("invalid")} {
 		t.Run(fmt.Sprintf("invalid/%T/%v", value, value), func(t *testing.T) {
 			statuses := []map[string]any{{"result": "AC", "time": []any{value, "ms"}}, {"result": "FB", "time": TimeDuration{Value: 1, Unit: TimeUnitMilliseconds}}}
 			assertJSONEqual(t, GetCCPC26RowProblemOrder(statuses, CCPC26ProblemLayout{HiddenProblemIndexes: []int{0, 1}}), []int{1, 0})

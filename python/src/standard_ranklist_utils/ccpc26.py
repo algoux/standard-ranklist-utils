@@ -123,12 +123,8 @@ def _round_threshold(value: float, rounding: Any) -> float:
 
 
 def _get_time(time: Any) -> Optional[float]:
-    if not isinstance(time, Sequence) or isinstance(time, (str, bytes)) or len(time) < 2:
-        return None
-    if not _is_finite_number(time[0]):
-        return None
     try:
-        value = format_time_duration((float(time[0]), time[1]))
+        value = format_time_duration(time)
         return value if _is_finite_number(value) else None
     except (ValueError, TypeError, IndexError, OverflowError):
         return None

@@ -2,7 +2,7 @@
 
 Python utilities for Standard Ranklist (srk).
 
-Supported srk versions: `>=0.3.0 <0.4.0`.
+Supported srk versions: `>=0.3.0 <0.5.0`.
 
 ## Install
 
@@ -17,16 +17,24 @@ from standard_ranklist_utils import diagnose_ranklist, format_time_duration, pat
 
 format_time_duration([1.5, "h"], "min")  # 90
 resolve_text({"fallback": "English", "zh-CN": "中文"}, ["zh-CN"])  # 中文
-sort_rows(ranklist["rows"], ranklist.get("sorter", {}).get("config"))
+sort_rows(ranklist["rows"], {**ranklist["sorter"]["config"], "version": ranklist["version"]})
 diagnostics = diagnose_ranklist(ranklist)
 patched = patch_ranklist(ranklist, {"type": "srk-patch", "version": 1, "operations": []})
 ```
+
+## SRK 0.4.0
+
+The 0.4.0 utilities also accept 0.3.x ranklists. Existing tuple durations remain valid.
+For fractional seconds in new strings, prefer groups of three digits, e.g. `0:00:00.100`
+for 100 ms. Shorter forms such as `0:00:00.1` parse to the same value.
 
 ## Utilities
 
 ### formatters
 
-- `format_time_duration`: Convert an srk `TimeDuration` between `ms`, `s`, `min`, `h`, and `d`.
+- `parse_time_duration` accepts a tuple or a signed `H:MM:SS` string with an optional 1–9 digit fraction.
+  It returns the value and declared unit. String fractions use `ms`, `us` or `ns` according to digit count.
+- `format_time_duration`: Convert an srk `TimeDuration` between `ns`, `us`, `ms`, `s`, `m` / `min`, `h` and `d`.
 - `pre_zero_fill`: Left-pad a number with zeroes for fixed-width display.
 - `sec_to_time_str`: Format elapsed seconds as a ranklist time string such as `1:02:03` or `1D 1:02:03`.
 - `number_to_alphabet`: Convert a zero-based problem index to an alphabetic alias such as `A`, `Z`, or `AA`.
@@ -43,10 +51,32 @@ patched = patch_ranklist(ranklist, {"type": "srk-patch", "version": 1, "operatio
 
 ### ranklist
 
-- `sort_rows`: Sort rows by ICPC solved count descending and penalty time ascending, with optional ranking-time precision.
+- `can_regenerate_ranklist` checks whether this SRK version and sorter support replay.
+- `get_sorted_calculated_raw_solutions` builds a chronological timeline from rows. For an accepted summary
+  without details, it reconstructs rejections from `tries` at the recorded acceptance time.
+- `filter_solutions_until` returns the prefix of a sorted timeline up to and including a cutoff.
+- `calculate_problem_statistics` counts accepted and submitted totals per problem from row summaries.
+- `sort_rows`: Sort rows in place using `sortCriteria`. Pass the SRK `version` in the options for legacy defaults.
 - `regenerate_ranklist_by_solutions`: Rebuild rows, scores, sorting, and problem statistics from solution tetrads.
 - `regenerate_rows_by_incremental_solutions`: Apply incremental solution tetrads to existing rows and re-sort them.
 - `convert_to_static_ranklist`: Add precomputed per-series rank values and segment indexes to each row.
+
+ICPC sorting in SRK 0.4.0 and standalone row sorting default to `scoreValue.desc`, `scoreTime.asc`, then `lastAccepted.asc`.
+Earlier ranklists default to the first two. An explicit list sets both order and tie criteria.
+The last acceptance is the latest first AC or FB across solved problems, excluding frozen results and
+repeat submissions. Static conversion preserves row order. The `score` sorter ties rows with equal
+score values regardless of time.
+
+Replay counts frozen submissions on unresolved problems. When a problem is solved, a previous `?`
+incurs no penalty by default. Omitting `?` from an explicit `noPenaltyResults` list makes it count.
+This fixes overcounted penalties on mixed frozen and accepted histories, including in 0.3.x data.
+
+When set, `rankingTimePrecision` converts total penalty and the last effective acceptance to the same unit.
+`rankingTimeRounding` rounds each value independently using `floor` (default), `ceil` or `round`.
+For example, equal totals and last solves at `1:32:09` and `1:32:59` tie under `min` with `floor`.
+With no ranking precision, both times retain their full precision and the rounding setting has no effect.
+These comparisons leave the displayed score and submission times unchanged. `timePrecision` and
+`timeRounding` still apply separately when computing each problem's contribution to the total.
 
 ### CCPC26 display layout
 

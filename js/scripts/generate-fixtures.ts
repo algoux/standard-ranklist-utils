@@ -24,6 +24,7 @@ import {
   secToTimeStr,
   sortRows,
 } from '../src';
+import { ranklistSortOptions } from '../src/icpc';
 import type { CalculatedSolutionTetrad } from '../src';
 import packageJson from '../package.json';
 import { makeCCPC26ContractFixtures } from './ccpc26-fixtures';
@@ -267,7 +268,68 @@ const diagnosticsPatchedRanklist = patchRanklist(diagnosticsPatchRanklist, diagn
 const originalWarn = console.warn;
 console.warn = () => {};
 
+function rankCase(
+  version: string,
+  config: srk.SorterICPC['config'],
+  inputRows: srk.RanklistRow[],
+  algorithm: 'ICPC' | 'score' = 'ICPC',
+) {
+  const input = makeRanklist({
+    version,
+    sorter: { algorithm, config },
+    series: [{ rule: { preset: 'ICPC', options: { count: { value: [1] } } }, segments: [{ title: 'Gold' }] }],
+    rows: inputRows,
+  });
+  const rows = sortRows([...input.rows], ranklistSortOptions(input));
+  const expected = convertToStaticRanklist({ ...input, rows }).rows.map((row) => ({
+    id: row.user.id,
+    rankValues: row.rankValues,
+  }));
+  return { input, expected };
+}
+
+const mixedRows = [
+  makeRow('late', { value: 1, time: [2, 'm'] }, [{ result: 'AC', time: '0:02:00.000000001' }, { result: null }]),
+  makeRow('early', { value: 1, time: '0:02:00' }, [
+    {
+      result: 'FB',
+      time: [120, 's'],
+      solutions: [
+        { result: 'FB', time: [120000000, 'us'] },
+        { result: 'AC', time: [130, 's'] },
+      ],
+    },
+    { result: '?', time: [3, 'min'] },
+  ]),
+  makeRow('zero'),
+];
+
+// All three receive one penalty minute. Each rounding method creates a distinct tie group.
+function minuteRow(id: string, time: srk.TimeDuration) {
+  return makeRow(id, { value: 1, time: [1, 'min'] }, [{ result: 'AC', time }, { result: null }]);
+}
+const minuteRows = [
+  minuteRow('half', '0:01:30'),
+  minuteRow('below', [89999999999, 'ns']),
+  minuteRow('exact', [1, 'm']),
+];
+const srk040 = [
+  rankCase('0.4.0', {}, [
+    makeRow('late', { value: 1, time: [2, 'min'] }),
+    makeRow('zero'),
+    makeRow('early', { value: 1, time: '0:01:00' }),
+  ], 'score'),
+  rankCase('0.3.14', {}, mixedRows),
+  rankCase('0.4.0', {}, mixedRows),
+  rankCase('0.4.0', { sortCriteria: ['scoreValue.desc', 'scoreTime.asc'] }, mixedRows),
+  rankCase('0.4.0', { sortCriteria: ['lastAccepted.asc', 'scoreValue.desc'] }, mixedRows),
+  rankCase('0.4.0', { timePrecision: 'min', rankingTimePrecision: 'min' }, minuteRows),
+  rankCase('0.4.0', { timePrecision: 'min', rankingTimePrecision: 'm', rankingTimeRounding: 'ceil' }, minuteRows),
+  rankCase('0.4.0', { timePrecision: 'min', rankingTimePrecision: 'min', rankingTimeRounding: 'round' }, minuteRows),
+];
+
 const fixtures = {
+  srk040,
   ccpc26: makeCCPC26ContractFixtures(),
   constants: {
     minRegenSupportedVersion: MIN_REGEN_SUPPORTED_VERSION,

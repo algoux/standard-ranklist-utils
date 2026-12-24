@@ -1,56 +1,63 @@
 import type * as srk from '@algoux/standard-ranklist';
+import BigNumber from 'bignumber.js';
+
+const UNIT_NS: Record<srk.TimeUnit, number> = {
+  ns: 1,
+  us: 1e3,
+  ms: 1e6,
+  s: 1e9,
+  m: 60e9,
+  min: 60e9,
+  h: 3600e9,
+  d: 86400e9,
+};
+
+/** Validate a tuple or normalize a signed H:MM:SS[.fraction] string without losing its declared precision. */
+export function parseTimeDuration(time: srk.TimeDuration): [number, srk.TimeUnit] {
+  if (typeof time === 'string') {
+    const match = /^(-?)(\d+):([0-5]\d):([0-5]\d)(?:\.(\d{1,9}))?$/.exec(time);
+    if (!match) throw new Error('Invalid time duration ' + time);
+    const [, sign, h, m, s, fraction = ''] = match;
+    const group = Math.ceil(fraction.length / 3);
+    const unit = (['s', 'ms', 'us', 'ns'] as const)[group];
+    const value = (+h * 3600 + +m * 60 + +s) * 1000 ** group + Number(fraction.padEnd(3 * group, '0'));
+    if (!Number.isFinite(value)) throw new Error('Invalid source time value ' + time);
+    return [sign && value ? -value : value, unit];
+  }
+  if (!Array.isArray(time) || time.length !== 2 || !Number.isFinite(time[0])) {
+    throw new Error('Invalid source time value');
+  }
+  if (typeof time[1] !== 'string' || !Object.prototype.hasOwnProperty.call(UNIT_NS, time[1])) {
+    throw new Error('Invalid source time unit ' + time[1]);
+  }
+  return time;
+}
 
 /**
- * Convert an srk time duration to the requested unit.
- *
- * @param time - Source duration tuple, such as `[90, 's']`.
- * @param targetUnit - Unit to convert the duration to.
- * @param fmt - Optional formatter used for converted non-millisecond values, commonly `Math.floor`, `Math.ceil`, or `Math.round`.
- * @returns Converted duration value.
- * @throws If the source value is negative/non-finite, or the source/target time unit is unsupported.
+ * Convert a duration to a numeric value. As in 0.3, the ms target always returns the unrounded value.
+ * Explicit ICPC precision settings apply their own rounding after conversion.
  */
 export function formatTimeDuration(
   time: srk.TimeDuration,
   targetUnit: srk.TimeUnit = 'ms',
   fmt: (num: number) => number = (num) => num,
-) {
-  if (!Number.isFinite(time[0]) || time[0] < 0) {
-    throw new Error(`Invalid source time value ${time[0]}`);
+): number {
+  const [value, unit] = parseTimeDuration(time);
+  if (typeof targetUnit !== 'string' || !Object.prototype.hasOwnProperty.call(UNIT_NS, targetUnit)) {
+    throw new Error('Invalid target time unit ' + targetUnit);
   }
-  let ms = -1;
-  switch (time[1]) {
-    case 'ms':
-      ms = time[0];
-      break;
-    case 's':
-      ms = time[0] * 1000;
-      break;
-    case 'min':
-      ms = time[0] * 1000 * 60;
-      break;
-    case 'h':
-      ms = time[0] * 1000 * 60 * 60;
-      break;
-    case 'd':
-      ms = time[0] * 1000 * 60 * 60 * 24;
-      break;
-    default:
-      throw new Error(`Invalid source time unit ${time[1]}`);
-  }
-  switch (targetUnit) {
-    case 'ms':
-      return ms;
-    case 's':
-      return fmt(ms / 1000);
-    case 'min':
-      return fmt(ms / 1000 / 60);
-    case 'h':
-      return fmt(ms / 1000 / 60 / 60);
-    case 'd':
-      return fmt(ms / 1000 / 60 / 60 / 24);
-    default:
-      throw new Error(`Invalid target time unit ${targetUnit}`);
-  }
+  const from = UNIT_NS[unit];
+  const to = UNIT_NS[targetUnit];
+  // Divide by the integral scale when possible. Fractional tuples such as 1.001s need decimal multiplication.
+  const result =
+    from === to
+      ? value
+      : from < to
+      ? value / (to / from)
+      : Number.isInteger(value)
+      ? value * (from / to)
+      : new BigNumber(value).times(from / to).toNumber();
+  return targetUnit === 'ms' ? result : fmt(result);
 }
 
 /**

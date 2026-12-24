@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -87,48 +89,121 @@ func asMap(value any) map[string]any {
 	return map[string]any{}
 }
 
-func FormatTimeDurationChecked(time any, targetUnit string, fmtFn func(float64) float64) (float64, error) {
+// Do not coerce strings or booleans to numbers: JavaScript's Number.isFinite
+// rejects them, unlike the permissive conversion used by older helpers.
+func finiteNumber(value any) (float64, bool) {
+	var number float64
+	switch v := value.(type) {
+	case int:
+		number = float64(v)
+	case int8:
+		number = float64(v)
+	case int16:
+		number = float64(v)
+	case int32:
+		number = float64(v)
+	case int64:
+		number = float64(v)
+	case uint:
+		number = float64(v)
+	case uint8:
+		number = float64(v)
+	case uint16:
+		number = float64(v)
+	case uint32:
+		number = float64(v)
+	case uint64:
+		number = float64(v)
+	case float32:
+		number = float64(v)
+	case float64:
+		number = v
+	case json.Number:
+		var err error
+		number, err = v.Float64()
+		if err != nil {
+			return 0, false
+		}
+	default:
+		return 0, false
+	}
+	return number, !math.IsNaN(number) && !math.IsInf(number, 0)
+}
+
+var unitNS = map[string]float64{
+	"ns": 1, "us": 1e3, "ms": 1e6, "s": 1e9, "m": 60e9, "min": 60e9, "h": 3600e9, "d": 86400e9,
+}
+
+var durationRE = regexp.MustCompile("^(-?)([0-9]+):([0-5][0-9]):([0-5][0-9])(?:[.]([0-9]{1,9}))?$")
+
+// ParseTimeDuration validates an SRK tuple or normalizes a signed H:MM:SS[.fraction] string.
+func ParseTimeDuration(time any) (TimeDuration, error) {
+	if text, ok := time.(string); ok {
+		match := durationRE.FindStringSubmatch(text)
+		if match == nil {
+			return TimeDuration{}, fmt.Errorf("invalid source time duration %s", text)
+		}
+		group := (len(match[5]) + 2) / 3
+		unit := [...]TimeUnit{TimeUnitSeconds, TimeUnitMilliseconds, TimeUnitMicroseconds, TimeUnitNanoseconds}[group]
+		whole := numberValue(match[2])*3600 + numberValue(match[3])*60 + numberValue(match[4])
+		fraction := match[5] + strings.Repeat("0", 3*group-len(match[5]))
+		value := whole*math.Pow10(group*3) + numberValue(fraction)
+		if math.IsInf(value, 0) {
+			return TimeDuration{}, fmt.Errorf("invalid source time value %s", text)
+		}
+		if match[1] != "" && value != 0 {
+			value = -value
+		}
+		return TimeDuration{Value: value, Unit: unit}, nil
+	}
 	raw := asSlice(time)
-	if len(raw) < 2 {
-		return 0, fmt.Errorf("invalid source time duration")
+	if len(raw) != 2 {
+		return TimeDuration{}, fmt.Errorf("invalid source time duration")
 	}
-	value := numberValue(raw[0])
-	unit := stringValue(raw[1])
-	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
-		return 0, fmt.Errorf("invalid source time value %v", raw[0])
+	value, ok := finiteNumber(raw[0])
+	if !ok {
+		return TimeDuration{}, fmt.Errorf("invalid source time value %v", raw[0])
 	}
-	ms := -1.0
-	switch unit {
-	case "ms":
-		ms = value
-	case "s":
-		ms = value * 1000
-	case "min":
-		ms = value * 1000 * 60
-	case "h":
-		ms = value * 1000 * 60 * 60
-	case "d":
-		ms = value * 1000 * 60 * 60 * 24
-	default:
-		return 0, fmt.Errorf("invalid source time unit %s", unit)
+	var unit TimeUnit
+	switch u := raw[1].(type) {
+	case string:
+		unit = TimeUnit(u)
+	case TimeUnit:
+		unit = u
 	}
-	if fmtFn == nil {
-		fmtFn = func(number float64) float64 { return number }
+	if _, ok := unitNS[string(unit)]; !ok {
+		return TimeDuration{}, fmt.Errorf("invalid source time unit %v", raw[1])
 	}
-	switch targetUnit {
-	case "", "ms":
-		return ms, nil
-	case "s":
-		return fmtFn(ms / 1000), nil
-	case "min":
-		return fmtFn(ms / 1000 / 60), nil
-	case "h":
-		return fmtFn(ms / 1000 / 60 / 60), nil
-	case "d":
-		return fmtFn(ms / 1000 / 60 / 60 / 24), nil
-	default:
+	return TimeDuration{Value: value, Unit: unit}, nil
+}
+
+func FormatTimeDurationChecked(time any, targetUnit string, fmtFn func(float64) float64) (float64, error) {
+	parsed, err := ParseTimeDuration(time)
+	if err != nil {
+		return 0, err
+	}
+	if targetUnit == "" {
+		targetUnit = "ms"
+	}
+	to, ok := unitNS[targetUnit]
+	if !ok {
 		return 0, fmt.Errorf("invalid target time unit %s", targetUnit)
 	}
+	from, value := unitNS[string(parsed.Unit)], parsed.Value
+	if from < to {
+		value /= to / from
+	} else if from > to {
+		if math.Trunc(value) == value {
+			value *= from / to
+		} else {
+			// Avoid truncating an exact unit boundary such as 1.001s to 1000ms.
+			value, _ = new(big.Rat).Mul(ratFromAny(value), big.NewRat(int64(from/to), 1)).Float64()
+		}
+	}
+	if fmtFn != nil && targetUnit != "ms" {
+		value = fmtFn(value)
+	}
+	return value, nil
 }
 
 func FormatTimeDuration(time any, targetUnit string, fmtFn func(float64) float64) float64 {

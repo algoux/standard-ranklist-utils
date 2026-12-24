@@ -261,7 +261,7 @@ describe('CCPC26 per-row problem order', () => {
     ];
     assert.deepEqual(
       getCCPC26RowProblemOrder(statuses, { revealedProblemIndexes: [], hiddenProblemIndexes: [0, 1, 2, 3, 4, 5, 6] }),
-      [3, 2, 1, 0, 4, 5, 6],
+      [4, 3, 2, 1, 0, 5, 6],
     );
   });
 

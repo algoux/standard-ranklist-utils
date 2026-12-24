@@ -23,6 +23,7 @@ test('index re-exports the public runtime API', () => {
   });
 
   const functionNames = [
+    'parseTimeDuration',
     'formatTimeDuration',
     'preZeroFill',
     'secToTimeStr',

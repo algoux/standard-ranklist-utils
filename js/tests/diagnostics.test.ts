@@ -654,7 +654,7 @@ describe('diagnoseRanklist', () => {
     );
   });
 
-  test('ignores ranking-time config when checking row order', () => {
+  test('respects ranking-time config when checking row order', () => {
     const diagnostics = diagnoseRanklist(
       makeRanklist({
         problems: [{ alias: 'A' }],
@@ -676,7 +676,7 @@ describe('diagnoseRanklist', () => {
       }),
     );
 
-    assert.ok(diagnostics.issues.some((issue) => issue.code === 'ROW_ORDER_MISMATCH'));
+    assert.equal(diagnostics.issues.some((issue) => issue.code === 'ROW_ORDER_MISMATCH'), false);
   });
 
   test('detects undeclared legacy and modern marker ids', () => {
@@ -749,16 +749,16 @@ describe('diagnoseRanklist', () => {
         sorter: {
           algorithm: 'ICPC',
           config: {
-            penalty: [-20, 'min'],
+            penalty: '0:99:00',
           },
         },
         rows: [
-          makeRow('u1', { value: 1, time: [-10, 'min'] }, [
+          makeRow('u1', { value: 1, time: '0:99:00' }, [
             {
               result: 'AC',
-              time: [-5, 'min'],
+              time: '0:99:00',
               tries: 1,
-              solutions: [{ result: 'AC', time: [-5, 'min'] }],
+              solutions: [{ result: 'AC', time: '0:99:00' }],
             },
           ]),
         ],

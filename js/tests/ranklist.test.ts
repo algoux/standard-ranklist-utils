@@ -228,7 +228,7 @@ describe('ranklist utilities', () => {
 
     const regenerated = regenerateRanklistBySolutions(originalRanklist, solutions);
 
-    assert.deepEqual(regenerated.rows[0].score, { value: 1, time: [5400000, 'ms'] });
+    assert.deepEqual(regenerated.rows[0].score, { value: 1, time: [4200000, 'ms'] });
     assert.deepEqual(regenerated.rows[0].statuses[0], {
       result: 'AC',
       solutions: [
@@ -238,10 +238,10 @@ describe('ranklist utilities', () => {
         { result: '?', time: [25, 'min'] },
         { result: 'AC', time: [30, 'min'] },
       ],
-      tries: 4,
+      tries: 3,
       time: [30, 'min'],
     });
-    assert.deepEqual(regenerated.problems[0].statistics, { accepted: 1, submitted: 4 });
+    assert.deepEqual(regenerated.problems[0].statistics, { accepted: 1, submitted: 3 });
   });
 
   test('regenerateRanklistBySolutions counts unknown results as submitted tries before any accepted solution', () => {

@@ -1,6 +1,6 @@
 import type * as srk from '@algoux/standard-ranklist';
-import { formatTimeDuration } from './formatters';
-import { sortRows } from './ranklist';
+import { formatTimeDuration, parseTimeDuration as normalizeDuration } from './formatters';
+import { acceptedTries, problemPenaltyNs, ranklistSortOptions, rowComparator } from './icpc';
 
 export type DiagnosticSeverity = 'info' | 'warning' | 'error';
 export type DiagnosticConfidence = 'low' | 'medium' | 'high' | 'certain';
@@ -139,15 +139,8 @@ interface CalculatedStatusSummary {
   time?: srk.TimeDuration;
 }
 
-const TIME_UNITS: srk.TimeUnit[] = ['ms', 's', 'min', 'h', 'd'];
-const ACTUAL_UNIT_ORDER: srk.TimeUnit[] = ['d', 'h', 'min', 's', 'ms'];
-const TIME_UNIT_MS: Record<srk.TimeUnit, number> = {
-  ms: 1,
-  s: 1000,
-  min: 60 * 1000,
-  h: 60 * 60 * 1000,
-  d: 24 * 60 * 60 * 1000,
-};
+const TIME_UNITS: srk.TimeUnit[] = ['ns', 'us', 'ms', 's', 'm', 'min', 'h', 'd'];
+const ACTUAL_UNIT_ORDER: srk.TimeUnit[] = ['d', 'h', 'min', 's', 'ms', 'us', 'ns'];
 const DEFAULT_NO_PENALTY_RESULTS: Array<srk.SolutionResultFull | srk.SolutionResultCustom> = [
   'FB',
   'AC',
@@ -241,11 +234,11 @@ function collectPrecisionSummary(
   const statusTimes: Array<{ value: any; path: string; rowIndex?: number; problemIndex?: number; userId?: string }> = [];
   const scoreTimes: Array<{ value: any; path: string; rowIndex?: number; userId?: string }> = [];
   (ranklist.rows || []).forEach((row, rowIndex) => {
-    if (row.score?.time) {
+    if (row.score?.time != null) {
       scoreTimes.push({ value: row.score.time, path: `rows[${rowIndex}].score.time`, rowIndex, userId: getRowUserId(row) });
     }
     (row.statuses || []).forEach((status, problemIndex) => {
-      if (status?.time) {
+      if (status?.time != null) {
         statusTimes.push({
           value: status.time,
           path: `rows[${rowIndex}].statuses[${problemIndex}].time`,
@@ -255,7 +248,7 @@ function collectPrecisionSummary(
         });
       }
       (status?.solutions || []).forEach((solution, solutionIndex) => {
-        if (solution?.time) {
+        if (solution?.time != null) {
           solutionTimes.push({
             value: solution.time,
             path: `rows[${rowIndex}].statuses[${problemIndex}].solutions[${solutionIndex}].time`,
@@ -268,7 +261,7 @@ function collectPrecisionSummary(
     });
   });
   const sorterConfig = ranklist.sorter?.algorithm === 'ICPC' ? ranklist.sorter.config : undefined;
-  if (sorterConfig?.penalty && !parseTimeDuration(sorterConfig.penalty).valid) {
+  if (sorterConfig?.penalty != null && !parseTimeDuration(sorterConfig.penalty).valid) {
     addIssue({
       section: 'summary',
       code: 'TIME_DURATION_INVALID',
@@ -293,7 +286,7 @@ function detectTimePrecision(
   addIssue: (issue: Omit<RanklistDiagnosticIssue, 'section'> & { section?: RanklistDiagnosticIssue['section'] }) => void,
 ): RanklistDiagnosticPrecision {
   const declaredUnits = new Set<srk.TimeUnit>();
-  const nonZeroMs: number[] = [];
+  const nonZeroNs: number[] = [];
   let sampleCount = 0;
   let invalidCount = 0;
   let zeroCount = 0;
@@ -322,12 +315,15 @@ function detectTimePrecision(
     if (isNearlyZero(parsed.ms)) {
       zeroCount++;
     } else {
-      nonZeroMs.push(parsed.ms);
+      nonZeroNs.push(formatTimeDuration([parsed.value, parsed.unit], 'ns'));
     }
   }
   let actualUnit: srk.TimeUnit | null = null;
-  if (nonZeroMs.length) {
-    actualUnit = ACTUAL_UNIT_ORDER.find((unit) => nonZeroMs.every((ms) => isMultipleOf(ms, TIME_UNIT_MS[unit]))) || 'ms';
+  if (nonZeroNs.length) {
+    actualUnit = ACTUAL_UNIT_ORDER.find((unit) => {
+      const scale = formatTimeDuration([1, unit], 'ns');
+      return nonZeroNs.every((ns) => ns % scale === 0);
+    }) || 'ns';
   }
   return {
     actualUnit,
@@ -805,7 +801,7 @@ function checkRowOrder(
       reason: 'Ranklist sorter is not ICPC',
     });
   }
-  const expectedOrder = sortRows([...ranklist.rows]).map((row) => getRowUserId(row));
+  const expectedOrder = [...ranklist.rows].sort(diagnosticComparator(ranklist)).map((row) => getRowUserId(row));
   const mismatches = collectRowOrderMismatches(ranklist);
   for (const mismatch of mismatches) {
     addIssue({
@@ -937,7 +933,7 @@ function collectStatusSummaryMismatches(ranklist: srk.Ranklist, config: Resolved
       if (!Array.isArray(status.solutions) || !status.solutions.length) {
         return;
       }
-      const expected = calculateStatusSummaryFromSolutions(status.solutions, config);
+      const expected = calculateStatusSummaryFromSolutions(status.solutions, config, status.tries || 0);
       const current = normalizeStatusSummary(status);
       const mismatchReasons: string[] = [];
       if (current.result !== expected.result) {
@@ -984,7 +980,7 @@ function calculateProblemStatisticsFromBestAvailableData(
       }
       const summary =
         config && Array.isArray(status.solutions) && status.solutions.length
-          ? calculateStatusSummaryFromSolutions(status.solutions, config)
+          ? calculateStatusSummaryFromSolutions(status.solutions, config, status.tries || 0)
           : normalizeStatusSummary(status);
       if (summary.result === 'AC' || summary.result === 'FB') {
         accepted[problemIndex]++;
@@ -1106,7 +1102,7 @@ function collectStatusTriesMismatches(ranklist: srk.Ranklist, config: ResolvedSo
       if (!Array.isArray(status.solutions) || !status.solutions.length) {
         return;
       }
-      const expected = calculateStatusSummaryFromSolutions(status.solutions, config);
+      const expected = calculateStatusSummaryFromSolutions(status.solutions, config, status.tries || 0);
       const current = normalizeStatusSummary(status);
       if (current.tries !== expected.tries) {
         mismatches.push({
@@ -1124,11 +1120,12 @@ function collectStatusTriesMismatches(ranklist: srk.Ranklist, config: ResolvedSo
 }
 
 function collectRowOrderMismatches(ranklist: srk.Ranklist) {
+  const compare = diagnosticComparator(ranklist);
   const mismatches: any[] = [];
   for (let rowIndex = 0; rowIndex < ranklist.rows.length - 1; rowIndex++) {
     const current = ranklist.rows[rowIndex];
     const next = ranklist.rows[rowIndex + 1];
-    if (compareRowsByScore(current, next) > 0) {
+    if (compare(current, next) > 0) {
       mismatches.push({
         rowIndex,
         nextRowIndex: rowIndex + 1,
@@ -1362,7 +1359,9 @@ function uniqueNoPenaltyCandidates(_current: ResolvedSorterConfig['noPenaltyResu
 function calculateStatusSummaryFromSolutions(
   solutions: srk.Solution[] = [],
   config: ResolvedSorterConfig,
+  declaredTries: number,
 ): CalculatedStatusSummary {
+  let frozen = 0;
   const summary: CalculatedStatusSummary = {
     result: null,
     tries: 0,
@@ -1375,15 +1374,14 @@ function calculateStatusSummaryFromSolutions(
     const isNoPenaltyResult = config.noPenaltyResults.some((item) => item === result);
     if (result === '?') {
       summary.result = '?';
-      if (!isNoPenaltyResult) {
-        summary.tries++;
-      }
+      if (isNoPenaltyResult) frozen++;
+      summary.tries++;
       continue;
     }
     if (result === 'AC' || result === 'FB') {
       summary.result = result;
       summary.time = solution.time;
-      summary.tries++;
+      summary.tries = acceptedTries(summary.tries, solutions, config);
       break;
     }
     if (isNoPenaltyResult) {
@@ -1392,32 +1390,26 @@ function calculateStatusSummaryFromSolutions(
     summary.result = 'RJ';
     summary.tries++;
   }
+  // Some sources omit frozen attempts from unsolved summaries. Accept either
+  // convention only when the history exactly accounts for the difference.
+  if (summary.result !== 'AC' && summary.result !== 'FB' && declaredTries === summary.tries - frozen) {
+    summary.tries = declaredTries;
+  }
   return summary;
 }
 
 function calculateScoreFromStatuses(statuses: srk.RankProblemStatus[], config: ResolvedSorterConfig): srk.RankScore | null {
-  const penaltyMs = safeFormatTimeDuration(config.penalty, 'ms');
-  if (penaltyMs === null) {
-    return null;
-  }
+  if (!parseTimeDuration(config.penalty).valid) return null;
   let value = 0;
-  let timeMs = 0;
+  let totalNs = 0;
   for (const status of statuses) {
-    if ((status.result === 'AC' || status.result === 'FB') && status.time) {
-      const timePrecision = config.timePrecision || 'ms';
-      const targetTimeValue = safeFormatTimeDuration(status.time, timePrecision, roundingFn(config.timeRounding));
-      if (targetTimeValue === null) {
-        return null;
-      }
-      const targetTime: srk.TimeDuration = [targetTimeValue, timePrecision];
+    if ((status.result === 'AC' || status.result === 'FB') && status.time != null) {
+      if (!parseTimeDuration(status.time).valid) return null;
       value++;
-      timeMs += formatTimeDuration(targetTime, 'ms') + Math.max(0, getDeclaredAcceptedTries(status) - 1) * penaltyMs;
+      totalNs += problemPenaltyNs(status.time, Math.max(0, getDeclaredAcceptedTries(status) - 1), config);
     }
   }
-  return {
-    value,
-    time: [timeMs, 'ms'],
-  };
+  return { value, time: [totalNs / 1e6, 'ms'] };
 }
 
 function getDeclaredAcceptedTries(status: srk.RankProblemStatus) {
@@ -1448,16 +1440,16 @@ function getSorterConfig(ranklist: srk.Ranklist): ResolvedSorterConfig {
   };
 }
 
-function compareRowsByScore(a: srk.RanklistRow, b: srk.RanklistRow) {
-  if (a.score.value !== b.score.value) {
-    return b.score.value - a.score.value;
-  }
-  const timeA = a.score.time ? parseTimeDuration(a.score.time) : { valid: true as const, ms: 0 };
-  const timeB = b.score.time ? parseTimeDuration(b.score.time) : { valid: true as const, ms: 0 };
-  if (!timeA.valid || !timeB.valid) {
-    return 0;
-  }
-  return timeA.ms - timeB.ms;
+function diagnosticComparator(ranklist: srk.Ranklist) {
+  const compare = rowComparator(ranklistSortOptions(ranklist));
+  return (a: srk.RanklistRow, b: srk.RanklistRow) => {
+    try {
+      return compare(a, b);
+    } catch {
+      // Invalid durations are reported with their exact paths by collectPrecisionSummary.
+      return 0;
+    }
+  };
 }
 
 function collectDeclaredFirstBloodCells(ranklist: srk.Ranklist, problemIndex: number) {
@@ -1851,37 +1843,11 @@ function levelFromCoverage(presentCount: number, totalCount: number): Completene
 }
 
 function parseTimeDuration(value: any): TimeParseResult {
-  if (!Array.isArray(value) || value.length !== 2) {
-    return { valid: false };
-  }
-  const [durationValue, unit] = value;
-  if (!Number.isFinite(durationValue) || durationValue < 0 || !TIME_UNITS.includes(unit)) {
-    return { valid: false };
-  }
   try {
-    return {
-      valid: true,
-      value: durationValue,
-      unit,
-      ms: formatTimeDuration(value as srk.TimeDuration, 'ms'),
-    };
-  } catch (e) {
+    const [durationValue, unit] = normalizeDuration(value);
+    return { valid: true, value: durationValue, unit, ms: formatTimeDuration([durationValue, unit]) };
+  } catch {
     return { valid: false };
-  }
-}
-
-function safeFormatTimeDuration(
-  value: any,
-  targetUnit: srk.TimeUnit,
-  fmt: (num: number) => number = (num) => num,
-) {
-  if (!parseTimeDuration(value).valid) {
-    return null;
-  }
-  try {
-    return formatTimeDuration(value as srk.TimeDuration, targetUnit, fmt);
-  } catch (e) {
-    return null;
   }
 }
 
@@ -1910,8 +1876,12 @@ function sameStatusSummaryTime(statusTime: srk.TimeDuration, solutionTime: srk.T
   if (!parsedStatus.valid) {
     return false;
   }
-  const solutionValue = safeFormatTimeDuration(solutionTime, parsedStatus.unit, Math.floor);
-  return solutionValue !== null && isNearlyEqual(parsedStatus.value, solutionValue);
+  if (!parseTimeDuration(solutionTime).valid) return false;
+  const raw = formatTimeDuration(solutionTime, parsedStatus.unit);
+  return (
+    formatTimeDuration(statusTime, 'ns') === formatTimeDuration(solutionTime, 'ns') ||
+    parsedStatus.value === Math.floor(raw)
+  );
 }
 
 function isZeroTimeDuration(value: srk.TimeDuration | undefined) {
@@ -1943,16 +1913,6 @@ function isI18nText(text: srk.Text | undefined): text is srk.I18NStringSet {
   return Boolean(text && typeof text === 'object' && !Array.isArray(text));
 }
 
-function roundingFn(name: 'floor' | 'ceil' | 'round') {
-  if (name === 'ceil') {
-    return Math.ceil;
-  }
-  if (name === 'round') {
-    return Math.round;
-  }
-  return Math.floor;
-}
-
 function uniqueValues<T>(values: T[]) {
   const result: T[] = [];
   for (const value of values) {
@@ -1976,10 +1936,6 @@ function isNearlyZero(value: number) {
 
 function isNearlyEqual(a: number, b: number) {
   return Math.abs(a - b) < 1e-9;
-}
-
-function isMultipleOf(value: number, unit: number) {
-  return isNearlyEqual(value / unit, Math.round(value / unit));
 }
 
 function camelToConstant(value: string) {

@@ -14,7 +14,22 @@ that baseline so ranklist regeneration, diagnostics, patching, and rendering hel
 | Python | `python/` | [algoux-standard-ranklist-utils](https://pypi.org/project/algoux-standard-ranklist-utils/) (`standard_ranklist_utils`) |
 | Go | `go/` | [github.com/algoux/standard-ranklist-utils/go](https://pkg.go.dev/github.com/algoux/standard-ranklist-utils/go) |
 
-All packages support srk `>=0.3.0 <0.4.0`. Regeneration helpers require srk `0.3.0` or later and the ICPC sorter.
+All packages support srk `>=0.3.0 <0.5.0`. Regeneration helpers require srk `0.3.0` or later and the ICPC sorter.
+
+## Upgrading to 0.4.0
+
+Install the 0.4.x specification package alongside the JavaScript utilities for TypeScript declarations.
+All three utilities read both 0.3.x and 0.4.x documents. Time values support tuples and signed
+`H:MM:SS[.fraction]` strings. Prefer three, six or nine fractional digits when writing strings.
+
+The `score` sorter assigns the same rank to equal scores, regardless of time. For ICPC replay, frozen attempts
+remain visible on unsolved problems. Once a problem is solved, attempts marked `?` are excluded from penalty
+and effective attempts by default. A custom `noPenaltyResults` list that omits `?` makes them count.
+These fixes can change calculated results for older documents affected by either issue.
+
+Python and Go now expose timeline extraction, inclusive cutoff filtering, regeneration eligibility checks
+and problem statistics from row summaries. See the package READMEs for each language's API.
+
 
 ## Repository Layout
 

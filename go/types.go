@@ -2,14 +2,16 @@ package srkutils
 
 import (
 	"encoding/json"
-	"fmt"
 )
 
 type TimeUnit string
 
 const (
+	TimeUnitNanoseconds  TimeUnit = "ns"
+	TimeUnitMicroseconds TimeUnit = "us"
 	TimeUnitMilliseconds TimeUnit = "ms"
 	TimeUnitSeconds      TimeUnit = "s"
+	TimeUnitMinutesShort TimeUnit = "m"
 	TimeUnitMinutes      TimeUnit = "min"
 	TimeUnitHours        TimeUnit = "h"
 	TimeUnitDays         TimeUnit = "d"
@@ -25,23 +27,15 @@ func (t TimeDuration) MarshalJSON() ([]byte, error) {
 }
 
 func (t *TimeDuration) UnmarshalJSON(data []byte) error {
-	var raw []any
+	var raw any
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	if len(raw) != 2 {
-		return fmt.Errorf("time duration must have two elements")
+	parsed, err := ParseTimeDuration(raw)
+	if err != nil {
+		return err
 	}
-	value, ok := raw[0].(float64)
-	if !ok {
-		return fmt.Errorf("time duration value must be numeric")
-	}
-	unit, ok := raw[1].(string)
-	if !ok {
-		return fmt.Errorf("time duration unit must be a string")
-	}
-	t.Value = value
-	t.Unit = TimeUnit(unit)
+	*t = parsed
 	return nil
 }
 

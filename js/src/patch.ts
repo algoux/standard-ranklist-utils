@@ -1,4 +1,5 @@
 import type * as srk from '@algoux/standard-ranklist';
+import { formatTimeDuration } from './formatters';
 import {
   diagnoseRanklist,
   type RanklistDiagnostics,
@@ -321,7 +322,12 @@ function findAcceptedSolutionIndex(status: srk.RankProblemStatus | undefined, ti
     return null;
   }
   const index = status.solutions.findIndex((solution) => {
-    return (solution.result === 'AC' || solution.result === 'FB') && deepEqual(solution.time, time);
+    if (solution.result !== 'AC' && solution.result !== 'FB') return false;
+    try {
+      return formatTimeDuration(solution.time, 'ns') === formatTimeDuration(time, 'ns');
+    } catch {
+      return false;
+    }
   });
   return index >= 0 ? index : null;
 }

@@ -1,47 +1,68 @@
 import math
+import re
 from collections.abc import Sequence
+from decimal import Decimal
+from sys import float_info
 from typing import Callable, Union
 
-from .types import TimeUnit
+from .types import TimeDuration, TimeUnit
 
 NumberLike = Union[int, float, str]
 
 
-def _to_milliseconds(time: Sequence[Union[int, float, str]]) -> float:
-    value = time[0]
-    unit = time[1]
-    if not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+_UNIT_NS = {
+    "ns": 1,
+    "us": 1_000,
+    "ms": 1_000_000,
+    "s": 1_000_000_000,
+    "m": 60_000_000_000,
+    "min": 60_000_000_000,
+    "h": 3_600_000_000_000,
+    "d": 86_400_000_000_000,
+}
+_DURATION = re.compile(r"(-?)(\d+):([0-5]\d):([0-5]\d)(?:\.(\d{1,9}))?", re.ASCII)
+
+
+def parse_time_duration(time: TimeDuration) -> tuple[float, TimeUnit]:
+    """Return the value and declared unit of an SRK duration."""
+    if isinstance(time, str):
+        match = _DURATION.fullmatch(time)
+        if not match:
+            raise ValueError(f"Invalid source time duration {time}")
+        sign, hours, minutes, seconds, fraction = match.groups("")
+        whole = int(hours) * 3600 + int(minutes) * 60 + int(seconds)
+        group = (len(fraction) + 2) // 3
+        value = whole * (1000**group) + int(fraction.ljust(group * 3, "0") or 0)
+        if value > float_info.max:
+            raise ValueError(f"Invalid source time value {time}")
+        return (-value if sign else value), ("s", "ms", "us", "ns")[group]
+    if not isinstance(time, Sequence) or len(time) != 2:
+        raise ValueError("Invalid source time duration")
+    value, unit = time
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not -float_info.max <= value <= float_info.max:
         raise ValueError(f"Invalid source time value {value}")
-    if unit == "ms":
-        return value
-    if unit == "s":
-        return value * 1000
-    if unit == "min":
-        return value * 1000 * 60
-    if unit == "h":
-        return value * 1000 * 60 * 60
-    if unit == "d":
-        return value * 1000 * 60 * 60 * 24
-    raise ValueError(f"Invalid source time unit {unit}")
+    if not isinstance(unit, str) or unit not in _UNIT_NS:
+        raise ValueError(f"Invalid source time unit {unit}")
+    return value, unit
 
 
 def format_time_duration(
-    time: Sequence[Union[int, float, str]],
+    time: TimeDuration,
     target_unit: TimeUnit = "ms",
     fmt: Callable[[float], float] = lambda number: number,
 ) -> float:
-    ms = _to_milliseconds(time)
-    if target_unit == "ms":
-        return ms
-    if target_unit == "s":
-        return fmt(ms / 1000)
-    if target_unit == "min":
-        return fmt(ms / 1000 / 60)
-    if target_unit == "h":
-        return fmt(ms / 1000 / 60 / 60)
-    if target_unit == "d":
-        return fmt(ms / 1000 / 60 / 60 / 24)
-    raise ValueError(f"Invalid target time unit {target_unit}")
+    """Convert a tuple or signed H:MM:SS[.fraction] duration. Milliseconds retain raw precision."""
+    value, unit = parse_time_duration(time)
+    if not isinstance(target_unit, str) or target_unit not in _UNIT_NS:
+        raise ValueError(f"Invalid target time unit {target_unit}")
+    source, target = _UNIT_NS[unit], _UNIT_NS[target_unit]
+    if source <= target:
+        result = value if source == target else value / (target // source)
+    else:
+        # Keep decimal tuple values exact when converting into finer units.
+        scale = source // target
+        result = value * scale if isinstance(value, int) or value.is_integer() else float(Decimal(str(value)) * scale)
+    return result if target_unit == "ms" else fmt(result)
 
 
 def pre_zero_fill(num: int, size: int) -> str:

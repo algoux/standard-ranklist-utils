@@ -5,7 +5,8 @@ from decimal import Decimal
 from typing import Any, Callable, Optional
 
 from .constants import MIN_REGEN_SUPPORTED_VERSION
-from .formatters import format_time_duration
+from .formatters import _UNIT_NS, format_time_duration
+from .types import CalculatedSolutionTetrad, Ranklist, RanklistRow, TimeDuration, TimeUnit
 
 DEFAULT_NO_PENALTY_RESULTS = ["FB", "AC", "?", "NOUT", "CE", "UKE", None]
 FILTERABLE_USER_FIELDS = ["id", "name", "organization"]
@@ -13,7 +14,9 @@ GROUPABLE_USER_FIELDS = ["id", "name", "organization"]
 
 
 def _js_round(value: float) -> int:
-    return math.floor(value + 0.5)
+    # Adding 0.5 first would change odd integer nanoseconds above 2^52.
+    lower = math.floor(value)
+    return lower + 1 if value - lower >= 0.5 else lower
 
 
 def _rounding_fn(name: Optional[str]) -> Callable[[float], float]:
@@ -27,15 +30,24 @@ def _rounding_fn(name: Optional[str]) -> Callable[[float], float]:
 SEMVER_RE = re.compile(
     r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
-    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$",
+    re.ASCII,
 )
 
 
 def _parse_semver(version: str) -> Optional[tuple[int, int, int, bool]]:
-    match = SEMVER_RE.match(version or "")
+    if not isinstance(version, str) or len(version) > 256:
+        return None
+    match = SEMVER_RE.fullmatch(version.strip().removeprefix("v"))
     if not match:
         return None
-    return (int(match.group(1)), int(match.group(2)), int(match.group(3)), bool(match.group(4)))
+    core = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    if max(core) > 2**53 - 1:
+        return None
+    prerelease = match.group(4)
+    if prerelease and any(part.isdigit() and part.startswith("0") and len(part) > 1 for part in prerelease.split(".")):
+        return None
+    return (*core, bool(prerelease))
 
 
 def _semver_gte(version: str, minimum: str) -> bool:
@@ -73,28 +85,171 @@ def _sorter_config(ranklist: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
-def _supports_regeneration(ranklist: dict[str, Any]) -> bool:
+def can_regenerate_ranklist(ranklist: Ranklist) -> bool:
+    """Return whether this version and sorter support replaying a solution timeline."""
     if not _semver_gte(ranklist.get("version", ""), MIN_REGEN_SUPPORTED_VERSION):
         return False
-    return ranklist.get("sorter", {}).get("algorithm") == "ICPC"
+    return (ranklist.get("sorter") or {}).get("algorithm") == "ICPC"
+
+
+def _status_solutions(status: dict[str, Any]) -> list[dict[str, Any]]:
+    history = status.get("solutions") or []
+    if history or status.get("result") not in ("AC", "FB") or status.get("time") is None:
+        return history
+    # Summary-only solves have no individual rejection times. Replay them at the recorded solve time.
+    return [
+        *({"result": "RJ", "time": status["time"]} for _ in range(1, status.get("tries") or 0)),
+        {"result": status["result"], "time": status["time"]},
+    ]
+
+
+def get_sorted_calculated_raw_solutions(rows: list[RanklistRow]) -> list[CalculatedSolutionTetrad]:
+    """Extract a chronological timeline, placing rejections before FB, AC and frozen results at equal times."""
+    priority = {"FB": 998, "AC": 999, "?": 1000}
+    timeline = []
+    for row in rows:
+        user_id = _user_id(row["user"])
+        for index, status in enumerate(row["statuses"]):
+            for solution in _status_solutions(status):
+                timeline.append([user_id, index, solution["result"], solution["time"]])
+    timeline.sort(key=lambda item: (format_time_duration(item[3], "ns"), priority.get(item[2], 0)))
+    return timeline
+
+
+def filter_solutions_until(
+    solutions: list[CalculatedSolutionTetrad], time: TimeDuration
+) -> list[CalculatedSolutionTetrad]:
+    """Return the prefix of a sorted timeline up to and including the cutoff."""
+    cutoff = format_time_duration(time, "ns")
+    low, high = 0, len(solutions)
+    while low < high:
+        mid = (low + high) // 2
+        if format_time_duration(solutions[mid][3], "ns") <= cutoff:
+            low = mid + 1
+        else:
+            high = mid
+    return solutions[:low]
+
+
+def calculate_problem_statistics(ranklist: Ranklist) -> list[dict[str, int]]:
+    """Count accepted and submitted totals per problem from row summaries."""
+    statistics = [{"accepted": 0, "submitted": 0} for _ in ranklist["problems"]]
+    for row in ranklist["rows"]:
+        for count, status in zip(statistics, row["statuses"]):
+            if not status:
+                continue
+            if status.get("result") in ("AC", "FB"):
+                count["accepted"] += 1
+            count["submitted"] += status.get("tries") or 0
+    return statistics
+
+
+_LEGACY = ("scoreValue.desc", "scoreTime.asc")
+_CURRENT = (*_LEGACY, "lastAccepted.asc")
+
+
+def _ranklist_sort_options(ranklist: dict[str, Any]) -> dict[str, Any]:
+    sorter = ranklist.get("sorter") or {}
+    if sorter.get("algorithm") == "score":
+        return {"sortCriteria": ("scoreValue.desc",)}
+    if sorter.get("algorithm") != "ICPC":
+        return {"sortCriteria": _LEGACY}
+    return {**(sorter.get("config") or {}), "version": ranklist.get("version")}
+
+
+def _last_accepted(row: dict[str, Any], unit: TimeUnit) -> float:
+    last = None
+    for status in row.get("statuses") or []:
+        if status.get("result") not in ("AC", "FB"):
+            continue
+        # Histories are chronological and can be more precise than the summary.
+        first = next((s for s in status.get("solutions") or [] if s.get("result") in ("AC", "FB")), {})
+        time = first.get("time")
+        if time is None:
+            time = status.get("time")
+        if time is not None:
+            accepted = format_time_duration(time, unit)
+            last = accepted if last is None else max(last, accepted)
+    return last if last is not None else 0
+
+
+def _row_sort_key(options: dict[str, Any]) -> Callable[[dict[str, Any]], tuple[float, ...]]:
+    version = options.get("version")
+    criteria = options.get("sortCriteria") or (
+        _CURRENT if version is None or _semver_gte(version, "0.4.0") else _LEGACY
+    )
+    precision = options.get("rankingTimePrecision")
+    unit = precision or "ns"
+    rounding = _rounding_fn(options.get("rankingTimeRounding"))
+
+    def key(row: dict[str, Any]) -> tuple[float, ...]:
+        score = row["score"]
+        result = []
+        for criterion in criteria:
+            if criterion == "scoreValue.desc":
+                result.append(-score["value"])
+                continue
+            if criterion == "scoreTime.asc":
+                value = format_time_duration(score["time"], unit) if score.get("time") is not None else 0
+            elif criterion == "lastAccepted.asc":
+                value = _last_accepted(row, unit)
+            else:
+                raise ValueError(f"Unknown ICPC sort criterion {criterion}")
+            # Apply rounding to each ranking time separately, including millisecond targets.
+            result.append(rounding(value) if precision else value)
+        return tuple(result)
+
+    return key
 
 
 def sort_rows(rows: list[dict[str, Any]], options: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
-    options = options or {}
-    ranking_time_precision = options.get("rankingTimePrecision") or "ms"
-    rounding = _rounding_fn(options.get("rankingTimeRounding"))
-
-    def key(row: dict[str, Any]) -> tuple[float, float]:
-        score = row["score"]
-        time = format_time_duration(score["time"], ranking_time_precision, rounding) if score.get("time") else 0
-        return (-score["value"], time)
-
-    rows.sort(key=key)
+    rows.sort(key=_row_sort_key(options or {}))
     return rows
 
 
+def _problem_penalty_ns(time: Any, extra_tries: int, config: dict[str, Any]) -> float:
+    precision = config.get("timePrecision")
+    if precision:
+        elapsed = _rounding_fn(config.get("timeRounding"))(format_time_duration(time, precision)) * _UNIT_NS[precision]
+    else:
+        elapsed = format_time_duration(time, "ns")
+    return elapsed + extra_tries * format_time_duration(config["penalty"], "ns")
+
+
+def _calculate_status_summary_from_solutions(
+    solutions: list[dict[str, Any]], config: dict[str, Any], declared_tries: Optional[int] = None
+) -> dict[str, Any]:
+    summary: dict[str, Any] = {"result": None, "tries": 0}
+    frozen = 0
+    for solution in solutions:
+        result = solution.get("result")
+        if not result:
+            continue
+        is_no_penalty_result = result in (config.get("noPenaltyResults") or [])
+        if result == "?":
+            summary["result"] = "?"
+            # Unresolved submissions count for display until the problem is solved.
+            summary["tries"] += 1
+            if is_no_penalty_result:
+                frozen += 1
+            continue
+        if result in ("AC", "FB"):
+            summary["result"] = result
+            summary["time"] = solution.get("time")
+            summary["tries"] += 1 - frozen
+            break
+        if is_no_penalty_result:
+            continue
+        summary["result"] = "RJ"
+        summary["tries"] += 1
+    # Unsolved histories may declare either all attempts or just penalty-bearing ones.
+    if summary["result"] not in ("AC", "FB") and declared_tries == summary["tries"] - frozen:
+        summary["tries"] = declared_tries
+    return summary
+
+
 def regenerate_ranklist_by_solutions(original_ranklist: dict[str, Any], solutions: list[list[Any]]) -> dict[str, Any]:
-    if not _supports_regeneration(original_ranklist):
+    if not can_regenerate_ranklist(original_ranklist):
         raise ValueError("The ranklist is not supported to regenerate")
     sorter_config = _sorter_config(original_ranklist)
     ranklist = {key: copy.deepcopy(value) for key, value in original_ranklist.items() if key != "rows"}
@@ -115,61 +270,21 @@ def regenerate_ranklist_by_solutions(original_ranklist: dict[str, Any], solution
             break
         row["statuses"][problem_index]["solutions"].append({"result": result, "time": time})
 
-    problem_accepted_count = [0] * problem_count
-    problem_submitted_count = [0] * problem_count
     for row in user_row_map.values():
         score_value = 0
-        total_time_ms = 0
-        for index, status in enumerate(row["statuses"]):
-            for solution in status["solutions"]:
-                result = solution.get("result")
-                if not result:
-                    continue
-                if result == "?":
-                    status["result"] = result
-                    status["tries"] = (status.get("tries") or 0) + 1
-                    problem_submitted_count[index] += 1
-                    continue
-                is_no_penalty = result in (sorter_config.get("noPenaltyResults") or [])
-                if result in ("AC", "FB"):
-                    status["result"] = result
-                    status["time"] = solution["time"]
-                    status["tries"] = (status.get("tries") or 0) + 1
-                    problem_accepted_count[index] += 1
-                    problem_submitted_count[index] += 1
-                    break
-                if is_no_penalty:
-                    continue
-                status["result"] = "RJ"
-                status["tries"] = (status.get("tries") or 0) + 1
-                problem_submitted_count[index] += 1
-            if status.get("result") in ("AC", "FB"):
-                target_time = [
-                    format_time_duration(
-                        status["time"],
-                        sorter_config.get("timePrecision") or "ms",
-                        _rounding_fn(sorter_config.get("timeRounding")),
-                    ),
-                    sorter_config.get("timePrecision") or "ms",
-                ]
+        total_time_ns = 0
+        for status in row["statuses"]:
+            summary = _calculate_status_summary_from_solutions(status["solutions"], sorter_config)
+            if summary["tries"]:
+                status.update(summary)
+            if status["result"] in ("AC", "FB"):
                 score_value += 1
-                total_time_ms += format_time_duration(target_time, "ms") + (status["tries"] - 1) * format_time_duration(
-                    sorter_config["penalty"], "ms"
-                )
-        row["score"] = {"value": score_value, "time": [total_time_ms, "ms"]}
+                total_time_ns += _problem_penalty_ns(status["time"], status["tries"] - 1, sorter_config)
+        row["score"] = {"value": score_value, "time": [total_time_ns / _UNIT_NS["ms"], "ms"]}
         rows.append(row)
-    ranklist["rows"] = sort_rows(
-        rows,
-        {
-            "rankingTimePrecision": sorter_config.get("rankingTimePrecision"),
-            "rankingTimeRounding": sorter_config.get("rankingTimeRounding"),
-        },
-    )
-    for index, problem in enumerate(ranklist["problems"]):
-        if not problem.get("statistics"):
-            problem["statistics"] = {"accepted": 0, "submitted": 0}
-        problem["statistics"]["accepted"] = problem_accepted_count[index]
-        problem["statistics"]["submitted"] = problem_submitted_count[index]
+    ranklist["rows"] = sort_rows(rows, _ranklist_sort_options(original_ranklist))
+    for problem, counts in zip(ranklist["problems"], calculate_problem_statistics(ranklist)):
+        problem["statistics"] = {**(problem.get("statistics") or {}), **counts}
     return ranklist
 
 
@@ -177,25 +292,27 @@ def regenerate_rows_by_incremental_solutions(
     original_ranklist: dict[str, Any],
     solutions: list[list[Any]],
 ) -> list[dict[str, Any]]:
-    if not _supports_regeneration(original_ranklist):
+    if not can_regenerate_ranklist(original_ranklist):
         raise ValueError("The ranklist is not supported to regenerate")
     sorter_config = _sorter_config(original_ranklist)
     user_row_index_map = {_user_id(row["user"]): index for index, row in enumerate(original_ranklist["rows"])}
     rows = [copy.deepcopy(row) for row in original_ranklist["rows"]]
-    cloned_statuses: set[str] = set()
     for user_id, problem_index, result, time in solutions:
         row_index = user_row_index_map.get(user_id)
         if row_index is None:
             break
         row = rows[row_index]
-        status_key = f"{user_id}_{problem_index}"
-        if status_key not in cloned_statuses:
-            row["statuses"][problem_index] = copy.deepcopy(row["statuses"][problem_index])
-            row["statuses"][problem_index]["solutions"] = list(row["statuses"][problem_index].get("solutions") or [])
-            cloned_statuses.add(status_key)
         status = row["statuses"][problem_index]
-        status["solutions"].append({"result": result, "time": time})
-        if status.get("result") in ("AC", "FB"):
+        history = _status_solutions(status)
+        solved = status.get("result") in ("AC", "FB")
+        if solved and result in ("AC", "FB") and not any(s.get("result") in ("AC", "FB") for s in history):
+            # A duplicate cannot supply the missing time of the first solve.
+            if status.get("time") is None:
+                continue
+            history.append({"result": status["result"], "time": status["time"]})
+        history.append({"result": result, "time": time})
+        status["solutions"] = history
+        if solved:
             continue
         if result == "?":
             status["result"] = result
@@ -205,57 +322,43 @@ def regenerate_rows_by_incremental_solutions(
         if result in ("AC", "FB"):
             status["result"] = result
             status["time"] = time
-            status["tries"] = (status.get("tries") or 0) + 1
+            tries = status.get("tries") or 0
+            no_penalty = sorter_config.get("noPenaltyResults") or []
+            if "?" in no_penalty:
+                frozen = sum(item.get("result") == "?" for item in history)
+                if frozen:
+                    # Some sources already omit frozen submissions from the declared tries.
+                    rejected = sum(item.get("result") not in no_penalty for item in history[:-1])
+                    tries = max(rejected, tries - frozen)
+            status["tries"] = max(0, tries) + 1
             row["score"]["value"] += 1
-            target_time = [
-                format_time_duration(
-                    status["time"],
-                    sorter_config.get("timePrecision") or "ms",
-                    _rounding_fn(sorter_config.get("timeRounding")),
-                ),
-                sorter_config.get("timePrecision") or "ms",
-            ]
-            total_time = format_time_duration(row["score"]["time"], "ms") if row["score"].get("time") else 0
-            row["score"]["time"] = [
-                total_time
-                + format_time_duration(target_time, "ms")
-                + (status["tries"] - 1) * format_time_duration(sorter_config["penalty"], "ms"),
-                "ms",
-            ]
+            previous = row["score"].get("time")
+            total_time_ns = format_time_duration(previous, "ns") if previous is not None else 0
+            total_time_ns += _problem_penalty_ns(status["time"], status["tries"] - 1, sorter_config)
+            row["score"]["time"] = [total_time_ns / _UNIT_NS["ms"], "ms"]
             continue
         if is_no_penalty:
             continue
         status["result"] = "RJ"
         status["tries"] = (status.get("tries") or 0) + 1
-    return sort_rows(
-        rows,
-        {
-            "rankingTimePrecision": sorter_config.get("rankingTimePrecision"),
-            "rankingTimeRounding": sorter_config.get("rankingTimeRounding"),
-        },
-    )
-
-
-def _compare_score_equal(a: dict[str, Any], b: dict[str, Any], options: dict[str, Any]) -> bool:
-    if a["value"] != b["value"]:
-        return False
-    ranking_time_precision = options.get("rankingTimePrecision") or "ms"
-    rounding = _rounding_fn(options.get("rankingTimeRounding"))
-    da = format_time_duration(a["time"], ranking_time_precision, rounding) if a.get("time") else 0
-    db = format_time_duration(b["time"], ranking_time_precision, rounding) if b.get("time") else 0
-    return da == db
+    return sort_rows(rows, _ranklist_sort_options(original_ranklist))
 
 
 def _gen_row_ranks(rows: list[dict[str, Any]], options: dict[str, Any]) -> dict[str, list[Optional[int]]]:
+    key = _row_sort_key(options)
+
     def gen_ranks(current_rows: list[dict[str, Any]]) -> list[int]:
         ranks: list[int] = [0] * len(current_rows)
+        previous = None
         for index, row in enumerate(current_rows):
+            current = key(row)
             if index == 0:
                 ranks[index] = 1
-            elif _compare_score_equal(row["score"], current_rows[index - 1]["score"], options):
+            elif current == previous:
                 ranks[index] = ranks[index - 1]
             else:
                 ranks[index] = index + 1
+            previous = current
         return ranks
 
     ranks = gen_ranks(rows)
@@ -477,13 +580,7 @@ def _gen_series_calc_fns(
 def convert_to_static_ranklist(ranklist: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     if not ranklist:
         return ranklist
-    row_ranks = _gen_row_ranks(
-        ranklist["rows"],
-        {
-            "rankingTimePrecision": (ranklist.get("sorter", {}).get("config") or {}).get("rankingTimePrecision"),
-            "rankingTimeRounding": (ranklist.get("sorter", {}).get("config") or {}).get("rankingTimeRounding"),
-        },
-    )
+    row_ranks = _gen_row_ranks(ranklist["rows"], _ranklist_sort_options(ranklist))
     series_calc_fns = _gen_series_calc_fns(
         ranklist["series"],
         ranklist["rows"],

@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 from typing import Any, Literal, Optional, TypedDict, Union
 
-TimeUnit = Literal["ms", "s", "min", "h", "d"]
-TimeDuration = Sequence[Union[float, TimeUnit]]
+TimeUnit = Literal["ns", "us", "ms", "s", "m", "min", "h", "d"]
+TimeDuration = Union[str, Sequence[Union[float, TimeUnit]]]
 I18NStringSet = dict[str, str]
 Text = Union[str, I18NStringSet]
 Color = Union[str, list[float]]

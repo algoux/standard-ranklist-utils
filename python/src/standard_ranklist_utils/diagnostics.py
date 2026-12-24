@@ -2,23 +2,22 @@ import copy
 import json
 import math
 import re
+from functools import cmp_to_key
 from typing import Any, Callable, Optional
 
-from .formatters import format_time_duration
-from .ranklist import sort_rows
+from .formatters import _UNIT_NS, format_time_duration, parse_time_duration
+from .ranklist import (
+    _calculate_status_summary_from_solutions,
+    _problem_penalty_ns,
+    _ranklist_sort_options,
+    _row_sort_key,
+)
 
 DiagnosticIssue = dict[str, Any]
 Diagnostics = dict[str, Any]
 
-TIME_UNITS = ["ms", "s", "min", "h", "d"]
-ACTUAL_UNIT_ORDER = ["d", "h", "min", "s", "ms"]
-TIME_UNIT_MS = {
-    "ms": 1,
-    "s": 1000,
-    "min": 60 * 1000,
-    "h": 60 * 60 * 1000,
-    "d": 24 * 60 * 60 * 1000,
-}
+TIME_UNITS = list(_UNIT_NS)
+ACTUAL_UNIT_ORDER = ["d", "h", "min", "s", "ms", "us", "ns"]
 DEFAULT_NO_PENALTY_RESULTS = ["FB", "AC", "?", "NOUT", "CE", "UKE", None]
 SORTER_NO_PENALTY_BASE_RESULTS = ["FB", "AC", "?"]
 SORTER_NO_PENALTY_OPTIONAL_RESULTS = ["NOUT", "CE", "UKE"]
@@ -113,7 +112,7 @@ def _collect_precision_summary(ranklist: dict[str, Any], add_issue: Callable[[di
     sorter_config = (ranklist.get("sorter") or {}).get("config") if _is_icpc_sorter(ranklist) else None
     if (
         sorter_config
-        and sorter_config.get("penalty")
+        and sorter_config.get("penalty") is not None
         and not _parse_time_duration(sorter_config.get("penalty"))["valid"]
     ):
         add_issue(
@@ -136,7 +135,7 @@ def _collect_precision_summary(ranklist: dict[str, Any], add_issue: Callable[[di
 
 def _detect_time_precision(values: list[dict[str, Any]], add_issue: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     declared_units: set[str] = set()
-    non_zero_ms: list[float] = []
+    non_zero_ns: list[float] = []
     sample_count = 0
     invalid_count = 0
     zero_count = 0
@@ -163,12 +162,12 @@ def _detect_time_precision(values: list[dict[str, Any]], add_issue: Callable[[di
         if _is_nearly_zero(parsed["ms"]):
             zero_count += 1
         else:
-            non_zero_ms.append(parsed["ms"])
+            non_zero_ns.append(format_time_duration(sample["value"], "ns"))
     actual_unit = None
-    if non_zero_ms:
+    if non_zero_ns:
         actual_unit = next(
-            (unit for unit in ACTUAL_UNIT_ORDER if all(_is_multiple_of(ms, TIME_UNIT_MS[unit]) for ms in non_zero_ms)),
-            "ms",
+            (unit for unit in ACTUAL_UNIT_ORDER if all(ns % _UNIT_NS[unit] == 0 for ns in non_zero_ns)),
+            "ns",
         )
     return {
         "actualUnit": actual_unit,
@@ -462,9 +461,7 @@ def _check_problem_statistics(
         suggestions.extend(_collect_problem_statistics_suggestions(ranklist, config, mismatches))
     checked_count = _count_problems_with_statistics(ranklist)
     for mismatch in mismatches:
-        message = (
-            f"Problem {_problem_label(ranklist, mismatch['problemIndex'])} statistics do not match row statuses"
-        )
+        message = f"Problem {_problem_label(ranklist, mismatch['problemIndex'])} statistics do not match row statuses"
         add_issue(
             {
                 "code": "PROBLEM_STATISTICS_MISMATCH",
@@ -658,7 +655,8 @@ def _check_row_order(ranklist: dict[str, Any], add_issue: Callable[[dict[str, An
         return _make_check(
             "rowOrder", "ICPC row order", "notApplicable", 0, 0, {"reason": "Ranklist sorter is not ICPC"}
         )
-    expected_order = [_get_row_user_id(row) for row in sort_rows(copy.deepcopy(ranklist.get("rows") or []))]
+    expected_rows = sorted(ranklist.get("rows") or [], key=cmp_to_key(_diagnostic_comparator(ranklist)))
+    expected_order = [_get_row_user_id(row) for row in expected_rows]
     mismatches = _collect_row_order_mismatches(ranklist)
     for mismatch in mismatches:
         add_issue(
@@ -782,7 +780,7 @@ def _collect_status_summary_mismatches(ranklist: dict[str, Any], config: dict[st
         for problem_index, status in enumerate(row.get("statuses") or []):
             if not status.get("solutions"):
                 continue
-            expected = _calculate_status_summary_from_solutions(status.get("solutions") or [], config)
+            expected = _calculate_status_summary_from_solutions(status["solutions"], config, status.get("tries") or 0)
             current = _normalize_status_summary(status)
             mismatch_reasons = []
             if current.get("result") != expected.get("result"):
@@ -822,7 +820,9 @@ def _calculate_problem_statistics_from_best_available_data(
             if not status:
                 continue
             if config and status.get("solutions"):
-                summary = _calculate_status_summary_from_solutions(status.get("solutions") or [], config)
+                summary = _calculate_status_summary_from_solutions(
+                    status["solutions"], config, status.get("tries") or 0
+                )
             else:
                 summary = _normalize_status_summary(status)
             if summary.get("result") in ("AC", "FB"):
@@ -932,7 +932,7 @@ def _collect_status_tries_mismatches(ranklist: dict[str, Any], config: dict[str,
         for problem_index, status in enumerate(row.get("statuses") or []):
             if not status.get("solutions"):
                 continue
-            expected = _calculate_status_summary_from_solutions(status.get("solutions") or [], config)
+            expected = _calculate_status_summary_from_solutions(status["solutions"], config, status.get("tries") or 0)
             current = _normalize_status_summary(status)
             if current.get("tries") != expected.get("tries"):
                 mismatches.append(
@@ -951,10 +951,11 @@ def _collect_status_tries_mismatches(ranklist: dict[str, Any], config: dict[str,
 def _collect_row_order_mismatches(ranklist: dict[str, Any]) -> list[dict[str, Any]]:
     mismatches = []
     rows = ranklist.get("rows") or []
+    compare = _diagnostic_comparator(ranklist)
     for row_index in range(max(0, len(rows) - 1)):
         current = rows[row_index]
         next_row = rows[row_index + 1]
-        if _compare_rows_by_score(current, next_row) > 0:
+        if compare(current, next_row) > 0:
             mismatches.append(
                 {
                     "rowIndex": row_index,
@@ -1140,50 +1141,18 @@ def _unique_no_penalty_candidates(_current: list[Any]) -> list[list[Any]]:
     return unique
 
 
-def _calculate_status_summary_from_solutions(solutions: list[dict[str, Any]], config: dict[str, Any]) -> dict[str, Any]:
-    summary: dict[str, Any] = {"result": None, "tries": 0}
-    for solution in solutions:
-        result = solution.get("result")
-        if result is None:
-            continue
-        is_no_penalty_result = result in config["noPenaltyResults"]
-        if result == "?":
-            summary["result"] = "?"
-            if not is_no_penalty_result:
-                summary["tries"] += 1
-            continue
-        if result in ("AC", "FB"):
-            summary["result"] = result
-            summary["time"] = solution.get("time")
-            summary["tries"] += 1
-            break
-        if is_no_penalty_result:
-            continue
-        summary["result"] = "RJ"
-        summary["tries"] += 1
-    return summary
-
-
 def _calculate_score_from_statuses(statuses: list[dict[str, Any]], config: dict[str, Any]) -> Optional[dict[str, Any]]:
-    penalty_ms = _safe_format_time_duration(config["penalty"], "ms")
-    if penalty_ms is None:
+    if not _parse_time_duration(config["penalty"])["valid"]:
         return None
     value = 0
-    time_ms = 0
+    time_ns = 0
     for status in statuses:
-        if status.get("result") in ("AC", "FB") and status.get("time"):
-            time_precision = config.get("timePrecision") or "ms"
-            target_time_value = _safe_format_time_duration(
-                status.get("time"), time_precision, _rounding_fn(config["timeRounding"])
-            )
-            if target_time_value is None:
+        if status.get("result") in ("AC", "FB") and status.get("time") is not None:
+            if not _parse_time_duration(status["time"])["valid"]:
                 return None
-            target_time = [target_time_value, time_precision]
             value += 1
-            time_ms += (
-                format_time_duration(target_time, "ms") + max(0, _get_declared_accepted_tries(status) - 1) * penalty_ms
-            )
-    return {"value": value, "time": [time_ms, "ms"]}
+            time_ns += _problem_penalty_ns(status["time"], max(0, _get_declared_accepted_tries(status) - 1), config)
+    return {"value": value, "time": [time_ns / _UNIT_NS["ms"], "ms"]}
 
 
 def _get_declared_accepted_tries(status: dict[str, Any]) -> int:
@@ -1211,16 +1180,18 @@ def _get_sorter_config(ranklist: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _compare_rows_by_score(a: dict[str, Any], b: dict[str, Any]) -> float:
-    a_score = a.get("score") or {}
-    b_score = b.get("score") or {}
-    if a_score.get("value") != b_score.get("value"):
-        return (b_score.get("value") or 0) - (a_score.get("value") or 0)
-    time_a = _parse_time_duration(a_score.get("time")) if a_score.get("time") else {"valid": True, "ms": 0}
-    time_b = _parse_time_duration(b_score.get("time")) if b_score.get("time") else {"valid": True, "ms": 0}
-    if not time_a["valid"] or not time_b["valid"]:
-        return 0
-    return time_a["ms"] - time_b["ms"]
+def _diagnostic_comparator(ranklist: dict[str, Any]):
+    key = _row_sort_key(_ranklist_sort_options(ranklist))
+
+    def compare(a: dict[str, Any], b: dict[str, Any]) -> int:
+        try:
+            left, right = key(a), key(b)
+            return (left > right) - (left < right)
+        except (ValueError, OverflowError):
+            # Invalid times are reported separately with their exact paths.
+            return 0
+
+    return compare
 
 
 def _collect_declared_first_blood_cells(ranklist: dict[str, Any], problem_index: int) -> list[dict[str, Any]]:
@@ -1545,39 +1516,20 @@ def _level_from_coverage(present_count: int, total_count: int) -> str:
 
 
 def _parse_time_duration(value: Any) -> dict[str, Any]:
-    if not isinstance(value, list) or len(value) != 2:
-        return {"valid": False}
-    duration_value, unit = value
-    if (
-        not isinstance(duration_value, (int, float))
-        or not math.isfinite(duration_value)
-        or duration_value < 0
-        or unit not in TIME_UNITS
-    ):
-        return {"valid": False}
     try:
-        return {"valid": True, "value": duration_value, "unit": unit, "ms": format_time_duration(value, "ms")}
-    except ValueError:
+        duration_value, unit = parse_time_duration(value)
+        ms = format_time_duration((duration_value, unit))
+        return {"valid": True, "value": duration_value, "unit": unit, "ms": ms}
+    except (ValueError, OverflowError):
         return {"valid": False}
-
-
-def _safe_format_time_duration(
-    value: Any, target_unit: str, fmt: Callable[[float], float] = lambda num: num
-) -> Optional[float]:
-    if not _parse_time_duration(value)["valid"]:
-        return None
-    try:
-        return format_time_duration(value, target_unit, fmt)
-    except ValueError:
-        return None
 
 
 def _same_status_summary_optional_time(status_time: Any, solution_time: Any) -> bool:
-    if not status_time and not solution_time:
+    if status_time is None and solution_time is None:
         return True
-    if not solution_time:
+    if solution_time is None:
         return _is_zero_time_duration(status_time)
-    if not status_time:
+    if status_time is None:
         return False
     return _same_status_summary_time(status_time, solution_time)
 
@@ -1586,12 +1538,16 @@ def _same_status_summary_time(status_time: Any, solution_time: Any) -> bool:
     parsed_status = _parse_time_duration(status_time)
     if not parsed_status["valid"]:
         return False
-    solution_value = _safe_format_time_duration(solution_time, parsed_status["unit"], math.floor)
-    return solution_value is not None and _is_nearly_equal(parsed_status["value"], solution_value)
+    if not _parse_time_duration(solution_time)["valid"]:
+        return False
+    # Preserve intentional truncation to the summary unit without hiding a 1 ns discrepancy.
+    return format_time_duration(status_time, "ns") == format_time_duration(solution_time, "ns") or (
+        parsed_status["value"] == math.floor(format_time_duration(solution_time, parsed_status["unit"]))
+    )
 
 
 def _is_zero_time_duration(value: Any) -> bool:
-    if not value:
+    if value is None:
         return True
     parsed = _parse_time_duration(value)
     return parsed["valid"] and _is_nearly_zero(parsed["ms"])
@@ -1619,14 +1575,6 @@ def _get_row_user_id(row: dict[str, Any]) -> str:
 
 def _is_i18n_text(text: Any) -> bool:
     return isinstance(text, dict)
-
-
-def _rounding_fn(name: str) -> Callable[[float], float]:
-    if name == "ceil":
-        return math.ceil
-    if name == "round":
-        return lambda value: math.floor(value + 0.5)
-    return math.floor
 
 
 def _unique_values(values: list[Any]) -> list[Any]:
@@ -1660,10 +1608,6 @@ def _is_nearly_zero(value: float) -> bool:
 
 def _is_nearly_equal(a: float, b: float) -> bool:
     return abs(a - b) < 1e-9
-
-
-def _is_multiple_of(value: float, unit: int) -> bool:
-    return _is_nearly_equal(value / unit, round(value / unit))
 
 
 def _camel_to_constant(value: str) -> str:

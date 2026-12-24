@@ -119,8 +119,8 @@ func TestConstantsFormattersAndResolversMatchContract(t *testing.T) {
 	if FormatTimeDuration(array(2, "s"), "ms", func(float64) float64 { return 0 }) != formatters["formatTimeDuration"].(map[string]any)["secondsToMillisecondsIgnoresFormatter"] {
 		t.Fatal("milliseconds conversion mismatch")
 	}
-	if _, err := FormatTimeDurationChecked(array(-1, "s"), "ms", nil); err == nil {
-		t.Fatal("expected invalid negative time error")
+	if ms, err := FormatTimeDurationChecked(array(-1, "s"), "ms", nil); err != nil || ms != -1000 {
+		t.Fatal("negative duration conversion mismatch")
 	}
 	if _, err := FormatTimeDurationChecked(array(1, "week"), "ms", nil); err == nil {
 		t.Fatal("expected invalid source unit error")

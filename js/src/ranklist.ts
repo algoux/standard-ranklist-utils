@@ -3,7 +3,9 @@ import semver from 'semver';
 import BigNumber from 'bignumber.js';
 import { MIN_REGEN_SUPPORTED_VERSION } from './constants';
 import { formatTimeDuration } from './formatters';
+import { acceptedTries, problemPenaltyNs, ranklistSortOptions, rowComparator, SortOptions } from './icpc';
 import { CalculatedSolutionTetrad, RankValue, StaticRanklist } from './types';
+export type { SortOptions } from './icpc';
 
 /**
  * Check whether a ranklist can be regenerated from solution history by this package.
@@ -49,7 +51,7 @@ export function getSortedCalculatedRawSolutions(rows: srk.RanklistRow[]): Calcul
             (solution) => [userId, index, solution.result, solution.time] as CalculatedSolutionTetrad,
           ),
         );
-      } else if (status.result && status.time?.[0]) {
+      } else if (status.result && status.time != null) {
         // use status.result as partial solutions
         if (status.result === 'AC' || status.result === 'FB') {
           // push a series of mocked rejected solutions based on tries
@@ -65,7 +67,9 @@ export function getSortedCalculatedRawSolutions(rows: srk.RanklistRow[]): Calcul
     const ta = a[3];
     const tb = b[3];
     // if time duration unit is same, directly compare their value; else convert to minimum unit to compare
-    const timeComp = ta[1] === tb[1] ? ta[0] - tb[0] : formatTimeDuration(ta) - formatTimeDuration(tb);
+    const timeComp = Array.isArray(ta) && Array.isArray(tb) && ta[1] === tb[1]
+      ? ta[0] - tb[0]
+      : formatTimeDuration(ta, 'ns') - formatTimeDuration(tb, 'ns');
     if (timeComp !== 0) {
       return timeComp;
     }
@@ -94,8 +98,8 @@ export function filterSolutionsUntil(
   solutions: CalculatedSolutionTetrad[],
   time: srk.TimeDuration,
 ): CalculatedSolutionTetrad[] {
-  const timeValue = formatTimeDuration(time);
-  const check = (tetrad: CalculatedSolutionTetrad) => formatTimeDuration(tetrad[3]) <= timeValue;
+  const timeValue = formatTimeDuration(time, 'ns');
+  const check = (tetrad: CalculatedSolutionTetrad) => formatTimeDuration(tetrad[3], 'ns') <= timeValue;
   let lastIndex = -1;
   let low = 0;
   let high = solutions.length - 1;
@@ -114,36 +118,13 @@ export function filterSolutionsUntil(
 /**
  * Sort ranklist rows by ICPC score order.
  *
- * Rows are ordered by solved count descending, then total penalty time ascending. Ranking-time precision options can be
- * used to compare penalty times at a coarser precision. The input array is sorted in place.
- *
- * @param rows - Rows to sort.
- * @param options - Optional precision controls used when comparing penalty times.
- * @returns The same row array after sorting.
+ * Sorts in place using the current three criteria. Pass version for older SRK defaults
+ * or supply sortCriteria to override the list, in priority order.
+ * rankingTimePrecision and rankingTimeRounding apply separately to total penalty and last effective acceptance.
+ * Both comparison keys keep their full precision when rankingTimePrecision is omitted.
  */
-export function sortRows(
-  rows: srk.RanklistRow[],
-  options: {
-    rankingTimePrecision?: srk.TimeUnit;
-    rankingTimeRounding?: 'floor' | 'ceil' | 'round';
-  } = {},
-): srk.RanklistRow[] {
-  const rankingTimePrecision = options.rankingTimePrecision || 'ms';
-  const rankingTimeRoundingFn =
-    options.rankingTimeRounding === 'ceil'
-      ? Math.ceil
-      : options.rankingTimeRounding === 'round'
-      ? Math.round
-      : Math.floor;
-  rows.sort((a, b) => {
-    if (a.score.value !== b.score.value) {
-      return b.score.value - a.score.value;
-    }
-    const timeA = a.score.time ? formatTimeDuration(a.score.time, rankingTimePrecision, rankingTimeRoundingFn) : 0;
-    const timeB = b.score.time ? formatTimeDuration(b.score.time, rankingTimePrecision, rankingTimeRoundingFn) : 0;
-    return timeA - timeB;
-  });
-  return rows;
+export function sortRows(rows: srk.RanklistRow[], options: SortOptions = {}): srk.RanklistRow[] {
+  return rows.sort(rowComparator(options));
 }
 
 /**
@@ -263,7 +244,7 @@ export function regenerateRanklistBySolutions(
   for (const row of userRowMap.values()) {
     const { statuses } = row;
     let scoreValue = 0;
-    let totalTimeMs = 0;
+    let totalTimeNs = 0;
     for (let i = 0; i < statuses.length; ++i) {
       const status = statuses[i];
       // calculate for each problem
@@ -275,7 +256,6 @@ export function regenerateRanklistBySolutions(
         if (solution.result === '?') {
           status.result = solution.result;
           status.tries = (status.tries || 0) + 1;
-          problemSubmittedCount[i] += 1;
           continue;
         }
         // @ts-ignore
@@ -283,9 +263,8 @@ export function regenerateRanklistBySolutions(
         if (solution.result === 'AC' || solution.result === 'FB') {
           status.result = solution.result;
           status.time = solution.time;
-          status.tries = (status.tries || 0) + 1;
+          status.tries = acceptedTries(status.tries || 0, solutions, sorterConfig);
           problemAcceptedCount[i] += 1;
-          problemSubmittedCount[i] += 1;
           break;
         }
         if (isNoPenaltyResult) {
@@ -293,36 +272,20 @@ export function regenerateRanklistBySolutions(
         }
         status.result = 'RJ';
         status.tries = (status.tries || 0) + 1;
-        problemSubmittedCount[i] += 1;
       }
+      problemSubmittedCount[i] += status.tries || 0;
       if (status.result === 'AC' || status.result === 'FB') {
-        const targetTime: srk.TimeDuration = [
-          formatTimeDuration(
-            status.time!,
-            sorterConfig.timePrecision || 'ms',
-            sorterConfig.timeRounding === 'ceil'
-              ? Math.ceil
-              : sorterConfig.timeRounding === 'round'
-              ? Math.round
-              : Math.floor,
-          ),
-          sorterConfig.timePrecision || 'ms',
-        ];
         scoreValue += 1;
-        totalTimeMs +=
-          formatTimeDuration(targetTime, 'ms') + (status.tries! - 1) * formatTimeDuration(sorterConfig.penalty!, 'ms');
+        totalTimeNs += problemPenaltyNs(status.time!, status.tries! - 1, sorterConfig);
       }
     }
     row.score = {
       value: scoreValue,
-      time: [totalTimeMs, 'ms'],
+      time: [totalTimeNs / 1e6, 'ms'],
     };
     rows.push(row);
   }
-  ranklist.rows = sortRows(rows, {
-    rankingTimePrecision: sorterConfig.rankingTimePrecision,
-    rankingTimeRounding: sorterConfig.rankingTimeRounding,
-  });
+  ranklist.rows = sortRows(rows, ranklistSortOptions(originalRanklist));
   ranklist.problems.forEach((problem, index) => {
     if (!problem.statistics) {
       problem.statistics = {
@@ -387,10 +350,26 @@ export function regenerateRowsByIncrementalSolutions(
     }
     if (!clonedRowStatusMap.has(`${userId}_${problemIndex}`)) {
       row.statuses[problemIndex] = { ...row.statuses[problemIndex] };
-      row.statuses[problemIndex].solutions = [...row.statuses[problemIndex].solutions!];
+      row.statuses[problemIndex].solutions = [...(row.statuses[problemIndex].solutions || [])];
       clonedRowStatusMap.add(`${userId}_${problemIndex}`);
     }
     const status = row.statuses[problemIndex];
+    // A summary-only solve must not be displaced by the first duplicate in a later batch.
+    if (status.result === 'AC' || status.result === 'FB') {
+      const history = status.solutions!;
+      const duplicate = result === 'AC' || result === 'FB';
+      if (!history.length || (duplicate && !history.some((s) => s.result === 'AC' || s.result === 'FB'))) {
+        if (status.time != null) {
+          if (!history.length) {
+            for (let i = 1; i < (status.tries || 0); i++) history.push({ result: 'RJ', time: status.time });
+          }
+          history.push({ result: status.result, time: status.time });
+        } else if (duplicate) {
+          // The original solve time is unknown. Never promote a duplicate to the first solve.
+          continue;
+        }
+      }
+    }
     status.solutions!.push({ result, time });
     if (status.result === 'AC' || status.result === 'FB') {
       continue;
@@ -405,27 +384,11 @@ export function regenerateRowsByIncrementalSolutions(
     if (result === 'AC' || result === 'FB') {
       status.result = result;
       status.time = time;
-      status.tries = (status.tries || 0) + 1;
+      status.tries = acceptedTries(status.tries || 0, status.solutions!, sorterConfig);
       row.score.value += 1;
-      const targetTime: srk.TimeDuration = [
-        formatTimeDuration(
-          status.time!,
-          sorterConfig.timePrecision || 'ms',
-          sorterConfig.timeRounding === 'ceil'
-            ? Math.ceil
-            : sorterConfig.timeRounding === 'round'
-            ? Math.round
-            : Math.floor,
-        ),
-        sorterConfig.timePrecision || 'ms',
-      ];
-      const totalTime = formatTimeDuration(row.score.time!, 'ms') || 0;
-      row.score.time = [
-        totalTime +
-          formatTimeDuration(targetTime, 'ms') +
-          (status.tries! - 1) * formatTimeDuration(sorterConfig.penalty!, 'ms'),
-        'ms',
-      ];
+      const previous = row.score.time == null ? 0 : formatTimeDuration(row.score.time, 'ns');
+      const total = previous + problemPenaltyNs(time, status.tries - 1, sorterConfig);
+      row.score.time = [total / 1e6, 'ms'];
       continue;
     }
     if (isNoPenaltyResult) {
@@ -434,10 +397,7 @@ export function regenerateRowsByIncrementalSolutions(
     status.result = 'RJ';
     status.tries = (status.tries || 0) + 1;
   }
-  return sortRows(rows, {
-    rankingTimePrecision: sorterConfig.rankingTimePrecision,
-    rankingTimeRounding: sorterConfig.rankingTimeRounding,
-  });
+  return sortRows(rows, ranklistSortOptions(originalRanklist));
 }
 
 /**
@@ -671,31 +631,11 @@ function genSeriesCalcFns(
  *
  * @internal
  * @param rows - Sorted ranklist rows.
- * @param options - Optional precision controls used when comparing tied penalty times.
+ * @param options - Sort criteria and precision controls for ranking comparisons.
  * @returns Overall ranks and official-only ranks aligned with the original row indexes.
  */
-function genRowRanks(
-  rows: srk.RanklistRow[],
-  options: {
-    rankingTimePrecision?: srk.TimeUnit;
-    rankingTimeRounding?: 'floor' | 'ceil' | 'round';
-  } = {},
-) {
-  const compareScoreEqual = (a: srk.RankScore, b: srk.RankScore) => {
-    if (a.value !== b.value) {
-      return false;
-    }
-    const rankingTimePrecision = options.rankingTimePrecision || 'ms';
-    const rankingTimeRoundingFn =
-      options.rankingTimeRounding === 'ceil'
-        ? Math.ceil
-        : options.rankingTimeRounding === 'round'
-        ? Math.round
-        : Math.floor;
-    const da = a.time ? formatTimeDuration(a.time, rankingTimePrecision, rankingTimeRoundingFn) : 0;
-    const db = b.time ? formatTimeDuration(b.time, rankingTimePrecision, rankingTimeRoundingFn) : 0;
-    return da === db;
-  };
+function genRowRanks(rows: srk.RanklistRow[], options: SortOptions) {
+  const compare = rowComparator(options);
   const genRanks = (rows: srk.RanklistRow[]) => {
     let ranks: number[] = new Array(rows.length).fill(null);
     for (let i = 0; i < rows.length; ++i) {
@@ -703,7 +643,7 @@ function genRowRanks(
         ranks[i] = 1;
         continue;
       }
-      if (compareScoreEqual(rows[i].score, rows[i - 1].score)) {
+      if (compare(rows[i], rows[i - 1]) === 0) {
         ranks[i] = ranks[i - 1];
       } else {
         ranks[i] = i + 1;
@@ -746,10 +686,7 @@ export function convertToStaticRanklist(ranklist: srk.Ranklist): StaticRanklist 
     return ranklist;
   }
   const { series, rows } = ranklist;
-  const rowRanks = genRowRanks(rows, {
-    rankingTimePrecision: ranklist.sorter?.config?.rankingTimePrecision,
-    rankingTimeRounding: ranklist.sorter?.config?.rankingTimeRounding,
-  });
+  const rowRanks = genRowRanks(rows, ranklistSortOptions(ranklist));
   const seriesCalcFns = genSeriesCalcFns(series, rows, rowRanks.ranks, rowRanks.officialRanks);
   return {
     ...ranklist,

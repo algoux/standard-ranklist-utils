@@ -1,7 +1,6 @@
 package srkutils
 
 import (
-	"encoding/json"
 	"math"
 	"sort"
 )
@@ -66,8 +65,8 @@ func GetCCPC26ProblemLayout(ranklist map[string]any) *CCPC26ProblemLayout {
 		}
 	}
 
-	count, hasCount := ccpc26FiniteNumber(threshold["count"])
-	ratio, hasRatio := ccpc26FiniteNumber(threshold["ratio"])
+	count, hasCount := finiteNumber(threshold["count"])
+	ratio, hasRatio := finiteNumber(threshold["ratio"])
 	ratioThreshold := float64(denominator) * ratio
 	switch threshold["rounding"] {
 	case "ceil":
@@ -154,58 +153,8 @@ func ccpc26HasSubmission(status map[string]any) bool {
 	return len(asSlice(status["solutions"])) > 0 || status["result"] != nil || numberValue(status["tries"]) > 0
 }
 
-// Do not coerce strings or booleans to numbers: JavaScript's Number.isFinite
-// rejects them, unlike the permissive conversion used by older helpers.
-func ccpc26FiniteNumber(value any) (float64, bool) {
-	var number float64
-	switch v := value.(type) {
-	case int:
-		number = float64(v)
-	case int8:
-		number = float64(v)
-	case int16:
-		number = float64(v)
-	case int32:
-		number = float64(v)
-	case int64:
-		number = float64(v)
-	case uint:
-		number = float64(v)
-	case uint8:
-		number = float64(v)
-	case uint16:
-		number = float64(v)
-	case uint32:
-		number = float64(v)
-	case uint64:
-		number = float64(v)
-	case float32:
-		number = float64(v)
-	case float64:
-		number = v
-	case json.Number:
-		var err error
-		number, err = v.Float64()
-		if err != nil {
-			return 0, false
-		}
-	default:
-		return 0, false
-	}
-	return number, !math.IsNaN(number) && !math.IsInf(number, 0)
-}
-
 func ccpc26Time(value any) (float64, bool) {
-	raw := asSlice(value)
-	if len(raw) < 2 {
-		return 0, false
-	}
-	number, ok := ccpc26FiniteNumber(raw[0])
-	if !ok {
-		return 0, false
-	}
-	// Normalize supported native numeric types before the existing formatter.
-	time, err := FormatTimeDurationChecked([]any{number, raw[1]}, "ms", nil)
+	time, err := FormatTimeDurationChecked(value, "ms", nil)
 	return time, err == nil && !math.IsNaN(time) && !math.IsInf(time, 0)
 }
 

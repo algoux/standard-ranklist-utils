@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 from pathlib import Path
@@ -7,11 +8,16 @@ import pytest
 from standard_ranklist_utils import (
     EnumTheme,
     alphabet_to_number,
+    calculate_problem_statistics,
+    can_regenerate_ranklist,
     convert_to_static_ranklist,
     create_ranklist_patch_from_diagnostics,
     diagnose_ranklist,
+    filter_solutions_until,
     format_time_duration,
+    get_sorted_calculated_raw_solutions,
     number_to_alphabet,
+    parse_time_duration,
     patch_ranklist,
     pre_zero_fill,
     regenerate_ranklist_by_solutions,
@@ -26,6 +32,7 @@ from standard_ranklist_utils import (
     sort_rows,
 )
 from standard_ranklist_utils.constants import MIN_REGEN_SUPPORTED_VERSION, SRK_SUPPORTED_VERSIONS
+from standard_ranklist_utils.ranklist import _ranklist_sort_options
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "contract-fixtures.json").read_text(encoding="utf-8"))
 
@@ -78,8 +85,7 @@ def test_formatters_match_js_contract():
         == expected["formatTimeDuration"]["secondsToMillisecondsIgnoresFormatter"]
     )
 
-    with pytest.raises(ValueError):
-        format_time_duration([-1, "s"])
+    assert format_time_duration([-1, "s"]) == -1000
     with pytest.raises(ValueError):
         format_time_duration([math.inf, "s"])
     with pytest.raises(ValueError):
@@ -528,3 +534,258 @@ def test_ranklist_precision_incremental_and_static_match_js_contract():
     assert [row["rankValues"][0] for row in convert_to_static_ranklist(strict_id_ranklist)["rows"]] == expected[
         "strictIdRankValues"
     ]
+
+
+@pytest.mark.parametrize("case", FIXTURES["srk040"])
+def test_srk040_ranks_match_js(case):
+    ranklist = case["input"].copy()
+    options = _ranklist_sort_options(ranklist)
+    ranklist["rows"] = sort_rows(list(ranklist["rows"]), options)
+    rows = convert_to_static_ranklist(ranklist)["rows"]
+    assert [{"id": row["user"]["id"], "rankValues": row["rankValues"]} for row in rows] == case["expected"]
+
+
+def test_signed_durations():
+    assert parse_time_duration("-0:00:00.000000001") == (-1, "ns")
+    assert parse_time_duration("0:00:01.1234") == (1123400, "us")
+    assert format_time_duration("0:00:01.123456789", "ns") == 1123456789
+    assert format_time_duration([1.001, "s"], "ms") == 1001
+    assert format_time_duration([1, "m"], "min") == 1
+    assert format_time_duration([-1, "us"], "ns") == -1000
+    for bad in ("0:60:00", "1:00:60", "1:00:00.0000000000", "1:02", "0:00:00.", "+0:00:00", ["1", "s"], [1, "ms", 2]):
+        with pytest.raises(ValueError):
+            parse_time_duration(bad)
+
+
+def test_srk040_scoring_and_diagnostics():
+    config = {"penalty": "0:00:00.000000001"}
+    ranklist = make_ranklist(
+        version="0.4.0",
+        sorter={"algorithm": "ICPC", "config": config},
+        rows=[make_row("late"), make_row("early")],
+    )
+    timeline = [
+        ["early", 0, "WA", [-1, "us"]],
+        ["early", 0, "AC", [2, "ns"]],
+        ["late", 0, "AC", "0:00:00.000000003"],
+        ["early", 0, "AC", [5, "s"]],
+        ["early", 1, "?", [10, "s"]],
+        ["late", 1, "?", [11, "s"]],
+    ]
+    full = regenerate_ranklist_by_solutions(ranklist, timeline)
+    assert full["rows"] == regenerate_rows_by_incremental_solutions(ranklist, timeline)
+    assert full["rows"][0]["user"]["id"] == "early"
+    assert full["rows"][0]["score"]["time"] == [0.000003, "ms"]
+    del full["rows"][0]["statuses"][0]["solutions"]
+    updated = regenerate_rows_by_incremental_solutions(full, [["early", 0, "AC", "0:00:10"]])
+    assert updated[0]["user"]["id"] == "early"
+    full["rows"].reverse()
+    report = diagnose_ranklist(full)
+    assert report["summary"]["precision"]["solutionTime"]["actualUnit"] == "ns"
+    assert report["correctness"]["checks"]["rowOrder"]["status"] == "fail"
+    config["rankingTimePrecision"] = "ms"
+    tied = regenerate_ranklist_by_solutions(ranklist, timeline)
+    assert [row["user"]["id"] for row in tied["rows"]] == ["late", "early"]
+    assert [row["rankValues"][0]["rank"] for row in convert_to_static_ranklist(tied)["rows"]] == [1, 1]
+    assert diagnose_ranklist(tied)["correctness"]["checks"]["rowOrder"]["status"] == "pass"
+    config.update(timePrecision="ms", timeRounding="ceil")
+    rounded = regenerate_ranklist_by_solutions(ranklist, timeline)
+    assert [row["score"]["time"] for row in rounded["rows"]] == [[1, "ms"], [1.000001, "ms"]]
+    assert [row["rankValues"][0]["rank"] for row in convert_to_static_ranklist(rounded)["rows"]] == [1, 1]
+
+
+@pytest.mark.parametrize(
+    "config, order, ranks",
+    [
+        ({"rankingTimeRounding": "ceil"}, ["exact", "early", "late"], [1, 2, 3]),
+        ({"rankingTimePrecision": "min"}, ["late", "early", "exact"], [1, 1, 1]),
+        ({"rankingTimePrecision": "m", "rankingTimeRounding": "ceil"}, ["exact", "late", "early"], [1, 2, 2]),
+        ({"rankingTimePrecision": "min", "rankingTimeRounding": "round"}, ["early", "exact", "late"], [1, 1, 3]),
+    ],
+)
+def test_ranking_precision_on_effective_acceptance(config, order, ranks):
+    # All three displayed penalties are 92 minutes. Only the unrounded acceptance times differ.
+    users = ["late", "early", "exact"]
+    source = make_ranklist(
+        version="0.4.0",
+        sorter={"algorithm": "ICPC", "config": {"timePrecision": "min", **config}},
+        rows=[make_row(uid, user={"markers": ["x"]}) for uid in users],
+        series=[
+            {"rule": {"preset": "Normal"}},
+            {"rule": {"preset": "ICPC", "options": {"filter": {"byMarker": "x"}}}},
+        ],
+    )
+    timeline = [
+        ["exact", 0, "FB", [92, "min"]],
+        ["early", 0, "AC", "1:32:09"],
+        ["late", 0, "AC", [5550, "s"]],
+        ["early", 0, "AC", [95, "min"]],
+        ["exact", 1, "?", [99, "min"]],
+    ]
+    full = regenerate_ranklist_by_solutions(source, timeline)
+    assert full["rows"] == regenerate_rows_by_incremental_solutions(source, timeline)
+    assert [row["user"]["id"] for row in full["rows"]] == order
+    assert all(row["score"] == {"value": 1, "time": [5520000, "ms"]} for row in full["rows"])
+    static = convert_to_static_ranklist(full)
+    assert [[v["rank"] for v in row["rankValues"]] for row in static["rows"]] == [[rank, rank] for rank in ranks]
+    full["rows"].reverse()
+    status = diagnose_ranklist(full)["correctness"]["checks"]["rowOrder"]["status"]
+    assert status == ("pass" if ranks == [1, 1, 1] else "fail")
+
+    legacy = regenerate_ranklist_by_solutions({**source, "version": "0.3.14"}, timeline)
+    assert [row["user"]["id"] for row in legacy["rows"]] == users
+    assert [row["rankValues"][1]["rank"] for row in convert_to_static_ranklist(legacy)["rows"]] == [1, 1, 1]
+
+
+def test_round_preserves_safe_integer_nanoseconds():
+    options = {"sortCriteria": ["lastAccepted.asc"], "rankingTimePrecision": "ns", "rankingTimeRounding": "round"}
+    rows = [
+        make_row("late", statuses=[{"result": "AC", "time": [2**52 + 2, "ns"]}]),
+        make_row("early", statuses=[{"result": "AC", "time": [2**52 + 1, "ns"]}]),
+    ]
+    assert [row["user"]["id"] for row in sort_rows(rows, options)] == ["early", "late"]
+
+
+def test_duration_boundaries_and_rounding():
+    assert parse_time_duration("0:00:00.1") == (100, "ms")
+    assert parse_time_duration("-0:00:00.000000000") == (0, "ns")
+    assert format_time_duration("0:00:01.000000001", "ns") == 1_000_000_001
+    assert format_time_duration([1.000000001, "s"], "ns") == 1_000_000_001
+    assert format_time_duration([0.000000001, "s"], "ns") == 1
+    for bad in ("9" * 400 + ":00:00", [10**400, "s"], [True, "ms"], [1, ["min"]]):
+        with pytest.raises(ValueError):
+            parse_time_duration(bad)
+    source = make_ranklist(
+        version="0.4.0",
+        sorter={"algorithm": "ICPC", "config": {"timePrecision": "ms", "timeRounding": "round"}},
+        rows=[make_row("x"), make_row("y")],
+    )
+    timeline = [["x", 0, "AC", "-0:00:00.001500001"], ["y", 0, "FB", [-1500, "us"]]]
+    full = regenerate_ranklist_by_solutions(source, timeline)
+    assert full["rows"] == regenerate_rows_by_incremental_solutions(source, timeline)
+    assert [row["score"]["time"] for row in full["rows"]] == [[-2, "ms"], [-1, "ms"]]
+
+
+def test_replay_version_and_sorter():
+    for version in ("0.3.0", "0.4.0", "0.4.0-rc.1", "0.4.0+build.42"):
+        assert can_regenerate_ranklist(make_ranklist(version=version))
+    for version in ("0.2.9", "0.3.0-rc.1", "invalid", "0.4.0-01", None, 123):
+        assert not can_regenerate_ranklist(make_ranklist(version=version))
+    source = make_ranklist(
+        version="0.4.0",
+        sorter={"algorithm": "score"},
+        rows=[make_row("x", {"value": 1, "time": [2, "s"]}), make_row("y", {"value": 1, "time": [1, "s"]})],
+    )
+    assert not can_regenerate_ranklist(source)
+    assert not can_regenerate_ranklist(make_ranklist(sorter=None))
+    assert [row["rankValues"][0]["rank"] for row in convert_to_static_ranklist(source)["rows"]] == [1, 1]
+    for version, expected in (("0.4.0-rc.1", [1, 1]), ("0.4.0+build.42", [1, 2])):
+        source["rows"] = [
+            make_row(uid, {"value": 1, "time": [1, "min"]}, [{"result": "AC", "time": [time, "s"]}])
+            for uid, time in (("x", 60), ("y", 61))
+        ]
+        source.update(version=version, sorter={"algorithm": "ICPC"})
+        assert [row["rankValues"][0]["rank"] for row in convert_to_static_ranklist(source)["rows"]] == expected
+
+
+def test_timeline_replay_and_inclusive_filter():
+    rows = [
+        make_row(
+            "a",
+            statuses=[
+                {"result": "AC", "tries": 2, "time": "0:00:00.1"},
+                {"result": "?", "solutions": [{"result": "?", "time": [100, "ms"]}]},
+            ],
+        ),
+        make_row(
+            "b",
+            statuses=[
+                {
+                    "result": "FB",
+                    "solutions": [
+                        {"result": "WA", "time": "-0:00:00.000000001"},
+                        {"result": "CE", "time": [0, "ns"]},
+                        {"result": "FB", "time": [0.1, "s"]},
+                        {"result": "AC", "time": "0:00:00.100000001"},
+                    ],
+                },
+                {"result": "AC"},
+            ],
+        ),
+    ]
+    before = copy.deepcopy(rows)
+    timeline = get_sorted_calculated_raw_solutions(rows)
+    assert [entry[2] for entry in timeline] == ["WA", "CE", "RJ", "FB", "AC", "?", "AC"]
+    assert filter_solutions_until(timeline, [-2, "ns"]) == []
+    assert filter_solutions_until(timeline, [0, "ns"]) == timeline[:2]
+    assert filter_solutions_until(timeline, "0:00:00.100") == timeline[:-1]
+    assert filter_solutions_until(timeline, [100000001, "ns"]) == timeline
+    assert rows == before
+    full = regenerate_ranklist_by_solutions(make_ranklist(version="0.4.0", rows=rows), timeline)
+    assert calculate_problem_statistics(full) == [{"accepted": 2, "submitted": 4}, {"accepted": 0, "submitted": 1}]
+    assert get_sorted_calculated_raw_solutions(full["rows"]) == timeline
+
+
+@pytest.mark.parametrize("config, tries", [({}, 2), ({"noPenaltyResults": []}, 3)])
+def test_frozen_before_solve(config, tries):
+    source = make_ranklist(version="0.4.0", rows=[make_row("x")], sorter={"algorithm": "ICPC", "config": config})
+    timeline = [
+        ["x", 0, "WA", [1, "s"]],
+        ["x", 0, "?", [2, "s"]],
+        ["x", 1, "?", [3, "s"]],
+        ["x", 0, "FB", "0:00:04"],
+    ]
+    partial = regenerate_ranklist_by_solutions(source, timeline[:-1])
+    full = regenerate_ranklist_by_solutions(source, timeline)
+    assert full["rows"] == regenerate_rows_by_incremental_solutions(partial, timeline[-1:])
+    assert full["rows"][0]["score"]["time"] == [(4 + 1200 * (tries - 1)) * 1000, "ms"]
+    assert [status["tries"] for status in full["rows"][0]["statuses"]] == [tries, 1]
+    assert [problem["statistics"]["submitted"] for problem in full["problems"]] == [tries, 1]
+    checks = diagnose_ranklist(full)["correctness"]["checks"]
+    for key in ("scores", "statusSummaries", "problemStatistics"):
+        assert checks[key]["status"] == "pass"
+
+
+def test_duplicate_after_incomplete_history():
+    status = {"result": "FB", "tries": 2, "solutions": [{"result": "WA", "time": [1, "s"]}]}
+    source = make_ranklist(version="0.4.0", rows=[make_row("x", statuses=[status])])
+    duplicate = [["x", 0, "AC", "0:00:59"]]
+    assert regenerate_rows_by_incremental_solutions(source, duplicate) == source["rows"]
+    status["time"] = [2, "s"]
+    updated = regenerate_rows_by_incremental_solutions(source, duplicate)
+    assert updated[0]["statuses"][0]["solutions"] == [
+        {"result": "WA", "time": [1, "s"]},
+        {"result": "FB", "time": [2, "s"]},
+        {"result": "AC", "time": "0:00:59"},
+    ]
+    assert len(status["solutions"]) == 1
+
+
+def test_nanosecond_diagnostics_and_first_blood_patch():
+    source = make_ranklist(version="0.4.0", rows=[make_row("x"), make_row("y")])
+    for accepted, expected in (("0:00:59.999999999", "warning"), ("0:01:00.000000001", "pass")):
+        board = regenerate_ranklist_by_solutions(source, [["x", 0, "FB", accepted]])
+        board["rows"][0]["statuses"][0]["time"] = [1, "min"]
+        assert diagnose_ranklist(board)["correctness"]["checks"]["statusSummaries"]["status"] == expected
+    timeline = [["x", 0, "AC", "0:00:01.000000001"], ["y", 0, "FB", [1000000002, "ns"]]]
+    board = regenerate_ranklist_by_solutions(source, timeline)
+    report = diagnose_ranklist(board)
+    report["suggestions"]["firstBlood"][0]["time"] = [1000000001, "ns"]
+    patched = patch_ranklist(board, create_ranklist_patch_from_diagnostics(board, report))
+    assert [row["statuses"][0]["solutions"][0]["result"] for row in patched["rows"]] == ["FB", "AC"]
+    assert board["rows"][0]["statuses"][0]["result"] == "AC"
+
+
+def test_replay_of_frozen_summary_excluding_unknown_tries():
+    source = make_ranklist(version="0.4.0", rows=[make_row("x")])
+    prefix = [["x", 0, "WA", [1, "s"]], ["x", 0, "?", [2, "s"]]]
+    partial = regenerate_ranklist_by_solutions(source, prefix)
+    partial["rows"][0]["statuses"][0]["tries"] = 1
+    partial["problems"][0]["statistics"]["submitted"] = 1
+    checks = diagnose_ranklist(partial)["correctness"]["checks"]
+    for key in ("statusSummaries", "problemStatistics"):
+        assert checks[key]["status"] == "pass"
+    accepted = [["x", 0, "FB", [3, "s"]]]
+    assert regenerate_rows_by_incremental_solutions(partial, accepted) == regenerate_ranklist_by_solutions(
+        source, prefix + accepted
+    )["rows"]

@@ -1,4 +1,1265 @@
 {
+  "srk040": [
+    {
+      "input": {
+        "type": "general",
+        "version": "0.4.0",
+        "contest": {
+          "title": "Contest",
+          "startAt": "2026-01-01T00:00:00+08:00",
+          "duration": [
+            5,
+            "h"
+          ]
+        },
+        "problems": [
+          {
+            "alias": "A"
+          },
+          {
+            "alias": "B"
+          }
+        ],
+        "series": [
+          {
+            "rule": {
+              "preset": "ICPC",
+              "options": {
+                "count": {
+                  "value": [
+                    1
+                  ]
+                }
+              }
+            },
+            "segments": [
+              {
+                "title": "Gold"
+              }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "user": {
+              "id": "late",
+              "name": "late"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                2,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": null,
+                "solutions": []
+              },
+              {
+                "result": null,
+                "solutions": []
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "zero",
+              "name": "zero"
+            },
+            "score": {
+              "value": 0,
+              "time": [
+                0,
+                "ms"
+              ]
+            },
+            "statuses": [
+              {
+                "result": null,
+                "solutions": []
+              },
+              {
+                "result": null,
+                "solutions": []
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "early",
+              "name": "early"
+            },
+            "score": {
+              "value": 1,
+              "time": "0:01:00"
+            },
+            "statuses": [
+              {
+                "result": null,
+                "solutions": []
+              },
+              {
+                "result": null,
+                "solutions": []
+              }
+            ]
+          }
+        ],
+        "sorter": {
+          "algorithm": "score",
+          "config": {}
+        }
+      },
+      "expected": [
+        {
+          "id": "late",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "early",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "zero",
+          "rankValues": [
+            {
+              "rank": 3,
+              "segmentIndex": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input": {
+        "type": "general",
+        "version": "0.3.14",
+        "contest": {
+          "title": "Contest",
+          "startAt": "2026-01-01T00:00:00+08:00",
+          "duration": [
+            5,
+            "h"
+          ]
+        },
+        "problems": [
+          {
+            "alias": "A"
+          },
+          {
+            "alias": "B"
+          }
+        ],
+        "series": [
+          {
+            "rule": {
+              "preset": "ICPC",
+              "options": {
+                "count": {
+                  "value": [
+                    1
+                  ]
+                }
+              }
+            },
+            "segments": [
+              {
+                "title": "Gold"
+              }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "user": {
+              "id": "late",
+              "name": "late"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                2,
+                "m"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": "0:02:00.000000001"
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "early",
+              "name": "early"
+            },
+            "score": {
+              "value": 1,
+              "time": "0:02:00"
+            },
+            "statuses": [
+              {
+                "result": "FB",
+                "time": [
+                  120,
+                  "s"
+                ],
+                "solutions": [
+                  {
+                    "result": "FB",
+                    "time": [
+                      120000000,
+                      "us"
+                    ]
+                  },
+                  {
+                    "result": "AC",
+                    "time": [
+                      130,
+                      "s"
+                    ]
+                  }
+                ]
+              },
+              {
+                "result": "?",
+                "time": [
+                  3,
+                  "min"
+                ]
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "zero",
+              "name": "zero"
+            },
+            "score": {
+              "value": 0,
+              "time": [
+                0,
+                "ms"
+              ]
+            },
+            "statuses": [
+              {
+                "result": null,
+                "solutions": []
+              },
+              {
+                "result": null,
+                "solutions": []
+              }
+            ]
+          }
+        ],
+        "sorter": {
+          "algorithm": "ICPC",
+          "config": {}
+        }
+      },
+      "expected": [
+        {
+          "id": "late",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "early",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "zero",
+          "rankValues": [
+            {
+              "rank": 3,
+              "segmentIndex": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input": {
+        "type": "general",
+        "version": "0.4.0",
+        "contest": {
+          "title": "Contest",
+          "startAt": "2026-01-01T00:00:00+08:00",
+          "duration": [
+            5,
+            "h"
+          ]
+        },
+        "problems": [
+          {
+            "alias": "A"
+          },
+          {
+            "alias": "B"
+          }
+        ],
+        "series": [
+          {
+            "rule": {
+              "preset": "ICPC",
+              "options": {
+                "count": {
+                  "value": [
+                    1
+                  ]
+                }
+              }
+            },
+            "segments": [
+              {
+                "title": "Gold"
+              }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "user": {
+              "id": "late",
+              "name": "late"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                2,
+                "m"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": "0:02:00.000000001"
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "early",
+              "name": "early"
+            },
+            "score": {
+              "value": 1,
+              "time": "0:02:00"
+            },
+            "statuses": [
+              {
+                "result": "FB",
+                "time": [
+                  120,
+                  "s"
+                ],
+                "solutions": [
+                  {
+                    "result": "FB",
+                    "time": [
+                      120000000,
+                      "us"
+                    ]
+                  },
+                  {
+                    "result": "AC",
+                    "time": [
+                      130,
+                      "s"
+                    ]
+                  }
+                ]
+              },
+              {
+                "result": "?",
+                "time": [
+                  3,
+                  "min"
+                ]
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "zero",
+              "name": "zero"
+            },
+            "score": {
+              "value": 0,
+              "time": [
+                0,
+                "ms"
+              ]
+            },
+            "statuses": [
+              {
+                "result": null,
+                "solutions": []
+              },
+              {
+                "result": null,
+                "solutions": []
+              }
+            ]
+          }
+        ],
+        "sorter": {
+          "algorithm": "ICPC",
+          "config": {}
+        }
+      },
+      "expected": [
+        {
+          "id": "early",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "late",
+          "rankValues": [
+            {
+              "rank": 2,
+              "segmentIndex": null
+            }
+          ]
+        },
+        {
+          "id": "zero",
+          "rankValues": [
+            {
+              "rank": 3,
+              "segmentIndex": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input": {
+        "type": "general",
+        "version": "0.4.0",
+        "contest": {
+          "title": "Contest",
+          "startAt": "2026-01-01T00:00:00+08:00",
+          "duration": [
+            5,
+            "h"
+          ]
+        },
+        "problems": [
+          {
+            "alias": "A"
+          },
+          {
+            "alias": "B"
+          }
+        ],
+        "series": [
+          {
+            "rule": {
+              "preset": "ICPC",
+              "options": {
+                "count": {
+                  "value": [
+                    1
+                  ]
+                }
+              }
+            },
+            "segments": [
+              {
+                "title": "Gold"
+              }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "user": {
+              "id": "late",
+              "name": "late"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                2,
+                "m"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": "0:02:00.000000001"
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "early",
+              "name": "early"
+            },
+            "score": {
+              "value": 1,
+              "time": "0:02:00"
+            },
+            "statuses": [
+              {
+                "result": "FB",
+                "time": [
+                  120,
+                  "s"
+                ],
+                "solutions": [
+                  {
+                    "result": "FB",
+                    "time": [
+                      120000000,
+                      "us"
+                    ]
+                  },
+                  {
+                    "result": "AC",
+                    "time": [
+                      130,
+                      "s"
+                    ]
+                  }
+                ]
+              },
+              {
+                "result": "?",
+                "time": [
+                  3,
+                  "min"
+                ]
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "zero",
+              "name": "zero"
+            },
+            "score": {
+              "value": 0,
+              "time": [
+                0,
+                "ms"
+              ]
+            },
+            "statuses": [
+              {
+                "result": null,
+                "solutions": []
+              },
+              {
+                "result": null,
+                "solutions": []
+              }
+            ]
+          }
+        ],
+        "sorter": {
+          "algorithm": "ICPC",
+          "config": {
+            "sortCriteria": [
+              "scoreValue.desc",
+              "scoreTime.asc"
+            ]
+          }
+        }
+      },
+      "expected": [
+        {
+          "id": "late",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "early",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "zero",
+          "rankValues": [
+            {
+              "rank": 3,
+              "segmentIndex": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input": {
+        "type": "general",
+        "version": "0.4.0",
+        "contest": {
+          "title": "Contest",
+          "startAt": "2026-01-01T00:00:00+08:00",
+          "duration": [
+            5,
+            "h"
+          ]
+        },
+        "problems": [
+          {
+            "alias": "A"
+          },
+          {
+            "alias": "B"
+          }
+        ],
+        "series": [
+          {
+            "rule": {
+              "preset": "ICPC",
+              "options": {
+                "count": {
+                  "value": [
+                    1
+                  ]
+                }
+              }
+            },
+            "segments": [
+              {
+                "title": "Gold"
+              }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "user": {
+              "id": "late",
+              "name": "late"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                2,
+                "m"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": "0:02:00.000000001"
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "early",
+              "name": "early"
+            },
+            "score": {
+              "value": 1,
+              "time": "0:02:00"
+            },
+            "statuses": [
+              {
+                "result": "FB",
+                "time": [
+                  120,
+                  "s"
+                ],
+                "solutions": [
+                  {
+                    "result": "FB",
+                    "time": [
+                      120000000,
+                      "us"
+                    ]
+                  },
+                  {
+                    "result": "AC",
+                    "time": [
+                      130,
+                      "s"
+                    ]
+                  }
+                ]
+              },
+              {
+                "result": "?",
+                "time": [
+                  3,
+                  "min"
+                ]
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "zero",
+              "name": "zero"
+            },
+            "score": {
+              "value": 0,
+              "time": [
+                0,
+                "ms"
+              ]
+            },
+            "statuses": [
+              {
+                "result": null,
+                "solutions": []
+              },
+              {
+                "result": null,
+                "solutions": []
+              }
+            ]
+          }
+        ],
+        "sorter": {
+          "algorithm": "ICPC",
+          "config": {
+            "sortCriteria": [
+              "lastAccepted.asc",
+              "scoreValue.desc"
+            ]
+          }
+        }
+      },
+      "expected": [
+        {
+          "id": "zero",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "early",
+          "rankValues": [
+            {
+              "rank": 2,
+              "segmentIndex": null
+            }
+          ]
+        },
+        {
+          "id": "late",
+          "rankValues": [
+            {
+              "rank": 3,
+              "segmentIndex": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input": {
+        "type": "general",
+        "version": "0.4.0",
+        "contest": {
+          "title": "Contest",
+          "startAt": "2026-01-01T00:00:00+08:00",
+          "duration": [
+            5,
+            "h"
+          ]
+        },
+        "problems": [
+          {
+            "alias": "A"
+          },
+          {
+            "alias": "B"
+          }
+        ],
+        "series": [
+          {
+            "rule": {
+              "preset": "ICPC",
+              "options": {
+                "count": {
+                  "value": [
+                    1
+                  ]
+                }
+              }
+            },
+            "segments": [
+              {
+                "title": "Gold"
+              }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "user": {
+              "id": "half",
+              "name": "half"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                1,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": "0:01:30"
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "below",
+              "name": "below"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                1,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": [
+                  89999999999,
+                  "ns"
+                ]
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "exact",
+              "name": "exact"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                1,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": [
+                  1,
+                  "m"
+                ]
+              },
+              {
+                "result": null
+              }
+            ]
+          }
+        ],
+        "sorter": {
+          "algorithm": "ICPC",
+          "config": {
+            "timePrecision": "min",
+            "rankingTimePrecision": "min"
+          }
+        }
+      },
+      "expected": [
+        {
+          "id": "half",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "below",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "exact",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input": {
+        "type": "general",
+        "version": "0.4.0",
+        "contest": {
+          "title": "Contest",
+          "startAt": "2026-01-01T00:00:00+08:00",
+          "duration": [
+            5,
+            "h"
+          ]
+        },
+        "problems": [
+          {
+            "alias": "A"
+          },
+          {
+            "alias": "B"
+          }
+        ],
+        "series": [
+          {
+            "rule": {
+              "preset": "ICPC",
+              "options": {
+                "count": {
+                  "value": [
+                    1
+                  ]
+                }
+              }
+            },
+            "segments": [
+              {
+                "title": "Gold"
+              }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "user": {
+              "id": "half",
+              "name": "half"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                1,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": "0:01:30"
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "below",
+              "name": "below"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                1,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": [
+                  89999999999,
+                  "ns"
+                ]
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "exact",
+              "name": "exact"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                1,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": [
+                  1,
+                  "m"
+                ]
+              },
+              {
+                "result": null
+              }
+            ]
+          }
+        ],
+        "sorter": {
+          "algorithm": "ICPC",
+          "config": {
+            "timePrecision": "min",
+            "rankingTimePrecision": "m",
+            "rankingTimeRounding": "ceil"
+          }
+        }
+      },
+      "expected": [
+        {
+          "id": "exact",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "half",
+          "rankValues": [
+            {
+              "rank": 2,
+              "segmentIndex": null
+            }
+          ]
+        },
+        {
+          "id": "below",
+          "rankValues": [
+            {
+              "rank": 2,
+              "segmentIndex": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input": {
+        "type": "general",
+        "version": "0.4.0",
+        "contest": {
+          "title": "Contest",
+          "startAt": "2026-01-01T00:00:00+08:00",
+          "duration": [
+            5,
+            "h"
+          ]
+        },
+        "problems": [
+          {
+            "alias": "A"
+          },
+          {
+            "alias": "B"
+          }
+        ],
+        "series": [
+          {
+            "rule": {
+              "preset": "ICPC",
+              "options": {
+                "count": {
+                  "value": [
+                    1
+                  ]
+                }
+              }
+            },
+            "segments": [
+              {
+                "title": "Gold"
+              }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "user": {
+              "id": "half",
+              "name": "half"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                1,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": "0:01:30"
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "below",
+              "name": "below"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                1,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": [
+                  89999999999,
+                  "ns"
+                ]
+              },
+              {
+                "result": null
+              }
+            ]
+          },
+          {
+            "user": {
+              "id": "exact",
+              "name": "exact"
+            },
+            "score": {
+              "value": 1,
+              "time": [
+                1,
+                "min"
+              ]
+            },
+            "statuses": [
+              {
+                "result": "AC",
+                "time": [
+                  1,
+                  "m"
+                ]
+              },
+              {
+                "result": null
+              }
+            ]
+          }
+        ],
+        "sorter": {
+          "algorithm": "ICPC",
+          "config": {
+            "timePrecision": "min",
+            "rankingTimePrecision": "min",
+            "rankingTimeRounding": "round"
+          }
+        }
+      },
+      "expected": [
+        {
+          "id": "below",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "exact",
+          "rankValues": [
+            {
+              "rank": 1,
+              "segmentIndex": 0
+            }
+          ]
+        },
+        {
+          "id": "half",
+          "rankValues": [
+            {
+              "rank": 3,
+              "segmentIndex": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "ccpc26": {
     "layouts": [
       {
@@ -3935,11 +5196,11 @@
           ]
         },
         "expected": [
+          4,
           3,
           2,
           1,
           0,
-          4,
           5,
           6
         ]
@@ -4295,7 +5556,7 @@
   },
   "constants": {
     "minRegenSupportedVersion": "0.3.0",
-    "srkSupportedVersions": ">=0.3.0 <0.4.0",
+    "srkSupportedVersions": ">=0.3.0 <0.5.0",
     "enumTheme": {
       "light": "light",
       "dark": "dark"
@@ -4642,7 +5903,7 @@
           "alias": "A",
           "statistics": {
             "accepted": 1,
-            "submitted": 4
+            "submitted": 3
           }
         }
       ],
@@ -4667,7 +5928,7 @@
           "score": {
             "value": 1,
             "time": [
-              5400000,
+              4200000,
               "ms"
             ]
           },
@@ -4711,7 +5972,7 @@
                   ]
                 }
               ],
-              "tries": 4,
+              "tries": 3,
               "time": [
                 30,
                 "min"

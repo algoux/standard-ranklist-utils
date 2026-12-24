@@ -17,9 +17,8 @@ type RanklistDiagnostics struct {
 	Issues       []map[string]any `json:"issues"`
 }
 
-var diagnosticTimeUnits = []string{"ms", "s", "min", "h", "d"}
-var diagnosticActualUnitOrder = []string{"d", "h", "min", "s", "ms"}
-var diagnosticTimeUnitMS = map[string]float64{"ms": 1, "s": 1000, "min": 60000, "h": 3600000, "d": 86400000}
+var diagnosticTimeUnits = []string{"ns", "us", "ms", "s", "m", "min", "h", "d"}
+var diagnosticActualUnitOrder = []string{"d", "h", "min", "s", "ms", "us", "ns"}
 var sorterNoPenaltyBaseResults = []any{"FB", "AC", "?"}
 var sorterNoPenaltyOptionalResults = []any{"NOUT", "CE", "UKE"}
 var problemStatisticsSuspectNoPenaltyResults = []any{"CE", "NOUT", "UKE"}
@@ -115,7 +114,7 @@ func collectPrecisionSummary(ranklist map[string]any, addIssue func(map[string]a
 
 func detectTimePrecision(values []map[string]any, addIssue func(map[string]any) map[string]any) map[string]any {
 	declaredUnits := map[string]bool{}
-	nonZeroMS := []float64{}
+	nonZeroNS := []float64{}
 	sampleCount := 0
 	invalidCount := 0
 	zeroCount := 0
@@ -138,16 +137,16 @@ func detectTimePrecision(values []map[string]any, addIssue func(map[string]any) 
 		if isNearlyZero(ms) {
 			zeroCount++
 		} else {
-			nonZeroMS = append(nonZeroMS, ms)
+			nonZeroNS = append(nonZeroNS, FormatTimeDuration(sample["value"], "ns", nil))
 		}
 	}
 	var actualUnit any
-	if len(nonZeroMS) > 0 {
-		actualUnit = "ms"
+	if len(nonZeroNS) > 0 {
+		actualUnit = "ns"
 		for _, unit := range diagnosticActualUnitOrder {
 			all := true
-			for _, ms := range nonZeroMS {
-				if !isMultipleOf(ms, diagnosticTimeUnitMS[unit]) {
+			for _, ns := range nonZeroNS {
+				if math.Mod(ns, unitNS[unit]) != 0 {
 					all = false
 					break
 				}
@@ -501,7 +500,7 @@ func checkRowOrder(ranklist map[string]any, addIssue func(map[string]any) map[st
 	for _, rowAny := range asSlice(ranklist["rows"]) {
 		rowsCopy = append(rowsCopy, deepCopyMap(asMap(rowAny)))
 	}
-	expectedRows := SortRows(rowsCopy, nil)
+	expectedRows := sortRows(rowsCopy, ranklistSortOptions(ranklist), true)
 	expectedOrder := []any{}
 	for _, row := range expectedRows {
 		expectedOrder = append(expectedOrder, getRowUserID(row))
@@ -596,7 +595,7 @@ func collectStatusSummaryMismatches(ranklist map[string]any, config map[string]a
 			if len(asSlice(status["solutions"])) == 0 {
 				continue
 			}
-			expected := calculateStatusSummaryFromSolutions(asSlice(status["solutions"]), config)
+			expected := calculateStatusSummaryFromSolutions(asSlice(status["solutions"]), config, int(numberValue(status["tries"])))
 			current := normalizeStatusSummary(status)
 			reasons := []any{}
 			if current["result"] != expected["result"] {
@@ -634,7 +633,7 @@ func calculateProblemStatisticsFromBestAvailableData(ranklist map[string]any, co
 			status := asMap(statuses[problemIndex])
 			var summary map[string]any
 			if config != nil && len(asSlice(status["solutions"])) > 0 {
-				summary = calculateStatusSummaryFromSolutions(asSlice(status["solutions"]), config)
+				summary = calculateStatusSummaryFromSolutions(asSlice(status["solutions"]), config, int(numberValue(status["tries"])))
 			} else {
 				summary = normalizeStatusSummary(status)
 			}
@@ -747,7 +746,7 @@ func collectStatusTriesMismatches(ranklist map[string]any, config map[string]any
 			if len(asSlice(status["solutions"])) == 0 {
 				continue
 			}
-			expected := calculateStatusSummaryFromSolutions(asSlice(status["solutions"]), config)
+			expected := calculateStatusSummaryFromSolutions(asSlice(status["solutions"]), config, int(numberValue(status["tries"])))
 			current := normalizeStatusSummary(status)
 			if numberValue(current["tries"]) != numberValue(expected["tries"]) {
 				mismatches = append(mismatches, map[string]any{"rowIndex": rowIndex, "problemIndex": problemIndex, "userId": getRowUserID(row), "actual": current, "expected": expected, "mismatchReasons": []any{"tries"}})
@@ -760,10 +759,13 @@ func collectStatusTriesMismatches(ranklist map[string]any, config map[string]any
 func collectRowOrderMismatches(ranklist map[string]any) []map[string]any {
 	mismatches := []map[string]any{}
 	rows := asSlice(ranklist["rows"])
+	key := rowSortKey(ranklistSortOptions(ranklist))
 	for rowIndex := 0; rowIndex < len(rows)-1; rowIndex++ {
 		current := asMap(rows[rowIndex])
 		next := asMap(rows[rowIndex+1])
-		if compareRowsByScore(current, next) > 0 {
+		left, _ := key(current)
+		right, _ := key(next)
+		if compareRowKeys(left, right) > 0 {
 			mismatches = append(mismatches, map[string]any{"rowIndex": rowIndex, "nextRowIndex": rowIndex + 1, "userId": getRowUserID(current), "nextUserId": getRowUserID(next), "currentScore": current["score"], "nextScore": next["score"]})
 		}
 	}
@@ -956,62 +958,23 @@ func uniqueNoPenaltyCandidates(_current []any) [][]any {
 	return unique
 }
 
-func calculateStatusSummaryFromSolutions(solutions []any, config map[string]any) map[string]any {
-	summary := map[string]any{"result": nil, "tries": 0}
-	for _, solutionAny := range solutions {
-		solution := asMap(solutionAny)
-		result := solution["result"]
-		if result == nil {
-			continue
-		}
-		isNoPenaltyResult := containsValue(asSlice(config["noPenaltyResults"]), result)
-		if result == "?" {
-			summary["result"] = "?"
-			if !isNoPenaltyResult {
-				summary["tries"] = numberValue(summary["tries"]) + 1
-			}
-			continue
-		}
-		if result == "AC" || result == "FB" {
-			summary["result"] = result
-			summary["time"] = solution["time"]
-			summary["tries"] = numberValue(summary["tries"]) + 1
-			break
-		}
-		if isNoPenaltyResult {
-			continue
-		}
-		summary["result"] = "RJ"
-		summary["tries"] = numberValue(summary["tries"]) + 1
-	}
-	normalizeIntegralNumbers(summary)
-	return summary
-}
-
 func calculateScoreFromStatuses(statuses []any, config map[string]any) map[string]any {
-	penaltyMS, ok := safeFormatTimeDuration(config["penalty"], "ms", nil)
-	if !ok {
+	if _, err := ParseTimeDuration(config["penalty"]); err != nil {
 		return nil
 	}
 	value := 0
-	timeMS := 0.0
+	timeNS := 0.0
 	for _, statusAny := range statuses {
 		status := asMap(statusAny)
 		if (status["result"] == "AC" || status["result"] == "FB") && status["time"] != nil {
-			timePrecision := stringValue(config["timePrecision"])
-			if timePrecision == "" {
-				timePrecision = "ms"
-			}
-			targetTimeValue, ok := safeFormatTimeDuration(status["time"], timePrecision, roundingFn(stringValue(config["timeRounding"])))
-			if !ok {
+			if _, err := ParseTimeDuration(status["time"]); err != nil {
 				return nil
 			}
-			targetTime := []any{targetTimeValue, timePrecision}
 			value++
-			timeMS += FormatTimeDuration(targetTime, "ms", nil) + math.Max(0, numberValue(getDeclaredAcceptedTries(status))-1)*penaltyMS
+			timeNS += problemPenaltyNS(status["time"], math.Max(0, float64(getDeclaredAcceptedTries(status))-1), config)
 		}
 	}
-	return map[string]any{"value": value, "time": []any{timeMS, "ms"}}
+	return map[string]any{"value": value, "time": []any{timeNS / unitNS["ms"], "ms"}}
 }
 
 func getDeclaredAcceptedTries(status map[string]any) int {
@@ -1057,26 +1020,6 @@ func getSorterConfig(ranklist map[string]any) map[string]any {
 		penalty = []any{20, "min"}
 	}
 	return map[string]any{"penalty": penalty, "noPenaltyResults": noPenalty, "timePrecision": timePrecision, "timeRounding": timeRounding}
-}
-
-func compareRowsByScore(a map[string]any, b map[string]any) float64 {
-	aScore := asMap(a["score"])
-	bScore := asMap(b["score"])
-	if numberValue(aScore["value"]) != numberValue(bScore["value"]) {
-		return numberValue(bScore["value"]) - numberValue(aScore["value"])
-	}
-	timeA := map[string]any{"valid": true, "ms": 0}
-	if aScore["time"] != nil {
-		timeA = parseTimeDuration(aScore["time"])
-	}
-	timeB := map[string]any{"valid": true, "ms": 0}
-	if bScore["time"] != nil {
-		timeB = parseTimeDuration(bScore["time"])
-	}
-	if !timeA["valid"].(bool) || !timeB["valid"].(bool) {
-		return 0
-	}
-	return numberValue(timeA["ms"]) - numberValue(timeB["ms"])
 }
 
 func collectDeclaredFirstBloodCells(ranklist map[string]any, problemIndex int) []map[string]any {
@@ -1414,31 +1357,11 @@ func levelFromCoverage(presentCount int, totalCount int) string {
 }
 
 func parseTimeDuration(value any) map[string]any {
-	raw := asSlice(value)
-	if len(raw) != 2 {
-		return map[string]any{"valid": false}
-	}
-	durationValue := numberValue(raw[0])
-	unit := stringValue(raw[1])
-	if math.IsNaN(durationValue) || math.IsInf(durationValue, 0) || durationValue < 0 || !isTimeUnit(unit) {
-		return map[string]any{"valid": false}
-	}
-	ms, err := FormatTimeDurationChecked(value, "ms", nil)
+	parsed, err := ParseTimeDuration(value)
 	if err != nil {
 		return map[string]any{"valid": false}
 	}
-	return map[string]any{"valid": true, "value": durationValue, "unit": unit, "ms": ms}
-}
-
-func safeFormatTimeDuration(value any, targetUnit string, fmtFn func(float64) float64) (float64, bool) {
-	if !parseTimeDuration(value)["valid"].(bool) {
-		return 0, false
-	}
-	converted, err := FormatTimeDurationChecked(value, targetUnit, fmtFn)
-	if err != nil {
-		return 0, false
-	}
-	return converted, true
+	return map[string]any{"valid": true, "value": parsed.Value, "unit": string(parsed.Unit), "ms": FormatTimeDuration(parsed, "ms", nil)}
 }
 
 func isTimeUnit(value any) bool {
@@ -1469,8 +1392,13 @@ func sameStatusSummaryTime(statusTime any, solutionTime any) bool {
 	if !parsedStatus["valid"].(bool) {
 		return false
 	}
-	solutionValue, ok := safeFormatTimeDuration(solutionTime, stringValue(parsedStatus["unit"]), math.Floor)
-	return ok && isNearlyEqual(numberValue(parsedStatus["value"]), solutionValue)
+	solutionNS, err := FormatTimeDurationChecked(solutionTime, "ns", nil)
+	if err != nil {
+		return false
+	}
+	// Preserve intentional truncation to the summary unit without hiding a 1 ns discrepancy.
+	return FormatTimeDuration(statusTime, "ns", nil) == solutionNS ||
+		numberValue(parsedStatus["value"]) == math.Floor(FormatTimeDuration(solutionTime, stringValue(parsedStatus["unit"]), nil))
 }
 
 func isZeroTimeDuration(value any) bool {
@@ -1546,10 +1474,6 @@ func isNearlyZero(value float64) bool {
 
 func isNearlyEqual(a float64, b float64) bool {
 	return math.Abs(a-b) < 1e-9
-}
-
-func isMultipleOf(value float64, unit float64) bool {
-	return isNearlyEqual(value/unit, math.Round(value/unit))
 }
 
 func camelToConstant(value string) string {
@@ -1664,5 +1588,3 @@ func jsonKey(value any) string {
 	data, _ := json.Marshal(value)
 	return string(data)
 }
-
-func normalizeIntegralNumbers(_ map[string]any) {}

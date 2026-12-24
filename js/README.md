@@ -2,18 +2,19 @@
 
 JavaScript and TypeScript utilities for Standard Ranklist (srk).
 
-Supported srk versions: `>=0.3.0 <0.4.0`.
+Supported SRK documents span `>=0.3.0 <0.5.0`. Install the 0.4.x specification package for TypeScript declarations, including when reading 0.3.x documents.
 
 ## Install
 
 ```shell
-npm i -S @algoux/standard-ranklist @algoux/standard-ranklist-utils
+npm i -S @algoux/standard-ranklist@^0.4.0 @algoux/standard-ranklist-utils@^0.4.0
 ```
 
 ## Usage Sample
 
 ```ts
 import {
+  convertToStaticRanklist,
   diagnoseRanklist,
   formatTimeDuration,
   patchRanklist,
@@ -23,7 +24,9 @@ import {
 
 formatTimeDuration([1.5, 'h'], 'min'); // 90
 resolveText({ fallback: 'English', 'zh-CN': '中文' }, ['zh-CN']); // 中文
-sortRows(ranklist.rows, ranklist.sorter?.config);
+if (ranklist.sorter?.algorithm === 'ICPC') {
+  sortRows(ranklist.rows, { ...ranklist.sorter.config, version: ranklist.version });
+}
 diagnoseRanklist(ranklist); // structured diagnostics for srk completeness/correctness
 patchRanklist(ranklist, {
   type: 'srk-patch',
@@ -44,7 +47,11 @@ This package provides structured JavaScript and TypeScript APIs. Command-line us
 
 ### formatters
 
-- `formatTimeDuration`: Convert an srk `TimeDuration` between `ms`, `s`, `min`, `h`, and `d`.
+For new duration strings, prefer three, six or nine fractional digits. Both `0:00:00.100` and `0:00:00.1`
+represent 100 ms.
+
+- parseTimeDuration validates tuples and normalizes signed H:MM:SS strings with up to nine fractional digits into s, ms, us or ns tuples.
+- formatTimeDuration converts either form to ns, us, ms (default), s, m/min, h or d. The legacy ms target bypasses the optional formatter.
 - `preZeroFill`: Left-pad a number with zeroes for fixed-width display.
 - `secToTimeStr`: Format elapsed seconds as a ranklist time string such as `1:02:03` or `1D 1:02:03`.
 - `numberToAlphabet`: Convert a zero-based problem index to an alphabetic alias such as `A`, `Z`, or `AA`.
@@ -64,11 +71,41 @@ This package provides structured JavaScript and TypeScript APIs. Command-line us
 - `canRegenerateRanklist`: Check whether a ranklist version and sorter support ICPC regeneration.
 - `getSortedCalculatedRawSolutions`: Extract and sort a submission timeline from ranklist rows.
 - `filterSolutionsUntil`: Keep only solutions submitted at or before a given contest time.
-- `sortRows`: Sort rows by ICPC solved count descending and penalty time ascending, with optional ranking-time precision.
-- `calculateProblemStatistics`: Recalculate accepted/submitted totals for each problem, using full solution histories when present.
+- `sortRows`: Sort in place using `sortCriteria`. SRK 0.4.0 and standalone calls compare score, total penalty and last effective acceptance by default. Pass the SRK version to retain the two-level default before 0.4.0.
+- `calculateProblemStatistics`: Calculate accepted/submitted totals from the result and tries in each status summary.
 - `regenerateRanklistBySolutions`: Rebuild rows, scores, sorting, and problem statistics from solution tetrads.
 - `regenerateRowsByIncrementalSolutions`: Apply incremental solution tetrads to existing rows and re-sort them.
 - `convertToStaticRanklist`: Add precomputed per-series rank values and segment indexes to each row.
+
+#### Compatibility notes
+
+The `score` sorter ties rows on score alone. In ICPC replay, unresolved `?` attempts remain visible on unsolved
+problems. On the first AC or FB, the default `noPenaltyResults` excludes `?` from effective attempts and penalty.
+These corrections also apply to 0.3.x documents. To count frozen attempts, omit `?` from an explicit
+`noPenaltyResults` list.
+
+#### ICPC time comparisons
+
+`timePrecision` and `timeRounding` apply when scoring each problem. To decide ties, `rankingTimePrecision` converts
+the total penalty and last effective acceptance to the same unit. Each is rounded separately using
+`rankingTimeRounding` (`floor` by default, or `ceil` or `round`). If `rankingTimePrecision` is absent the comparator
+uses full precision, even when a rounding method was supplied. Neither setting rewrites the times in the data.
+
+The last effective acceptance is the latest first AC or FB across solved problems. The comparator uses the
+chronological submission history when present, falling back to the accepted status time. It skips duplicates,
+frozen results and missing times, returning zero if no accepted time is known.
+
+For example, two teams with identical solved counts and penalty, finishing at `0:28:47.567` and `0:28:49.143`,
+tie with `rankingTimePrecision: 'min'` and the default rounding method. At full precision the earlier team ranks
+higher. Static conversion preserves row order, so sort before converting a ranklist with new criteria.
+
+```ts
+if (ranklist.sorter?.algorithm === 'ICPC') {
+  const config = { ...ranklist.sorter.config, rankingTimePrecision: 'min' as const };
+  const rows = sortRows([...ranklist.rows], { ...config, version: ranklist.version });
+  const ranked = convertToStaticRanklist({ ...ranklist, rows, sorter: { algorithm: 'ICPC', config } });
+}
+```
 
 ### ccpc26
 

@@ -2,6 +2,7 @@ import copy
 from typing import Any, Optional, Union
 
 from .diagnostics import diagnose_ranklist
+from .formatters import format_time_duration
 
 RanklistPatchPathSegment = Union[str, int]
 RanklistPatchPath = list[RanklistPatchPathSegment]
@@ -196,8 +197,12 @@ def _find_accepted_solution_index(status: Optional[dict[str, Any]], time: Any) -
     if not status or not status.get("solutions"):
         return None
     for index, solution in enumerate(status.get("solutions") or []):
-        if solution.get("result") in ("AC", "FB") and solution.get("time") == time:
-            return index
+        if solution.get("result") in ("AC", "FB"):
+            try:
+                if format_time_duration(solution.get("time"), "ns") == format_time_duration(time, "ns"):
+                    return index
+            except (ValueError, OverflowError):
+                continue
     return None
 
 

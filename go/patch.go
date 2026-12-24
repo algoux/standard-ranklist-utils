@@ -233,9 +233,16 @@ func getRowTarget(row map[string]any, rowIndex int, fallbackUserID string) map[s
 }
 
 func findAcceptedSolutionIndex(status map[string]any, time any) *int {
+	target, err := FormatTimeDurationChecked(time, "ns", nil)
+	if err != nil {
+		return nil
+	}
 	for index, solutionAny := range asSlice(status["solutions"]) {
 		solution := asMap(solutionAny)
-		if (solution["result"] == "AC" || solution["result"] == "FB") && jsonKey(solution["time"]) == jsonKey(time) {
+		if solution["result"] != "AC" && solution["result"] != "FB" {
+			continue
+		}
+		if ns, err := FormatTimeDurationChecked(solution["time"], "ns", nil); err == nil && ns == target {
 			return &index
 		}
 	}
