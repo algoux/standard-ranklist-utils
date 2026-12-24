@@ -236,6 +236,33 @@ func TestReplayVersionAndSorter(t *testing.T) {
 	}
 }
 
+func TestScoreSortCriteria(t *testing.T) {
+	sorter := map[string]any{"algorithm": "score", "config": map[string]any{
+		"sortCriteria": []string{"scoreValue.desc", "scoreTime.asc"},
+	}}
+	source := makeRanklist(map[string]any{"version": "0.4.1", "sorter": sorter})
+	rows := []map[string]any{
+		makeRow("late", map[string]any{"value": 140, "time": array(62, "s")}, nil, nil),
+		makeRow("early", map[string]any{"value": 140, "time": "0:01:01"}, array(map[string]any{"result": "AC", "time": array(60, "s")}), nil),
+		makeRow("same", map[string]any{"value": 140, "time": array(61, "s")}, nil, nil),
+		makeRow("lower", map[string]any{"value": 100, "time": array(1, "s")}, nil, nil),
+	}
+	source["rows"] = SortRows(rows, ranklistSortOptions(source))
+	ranks := func() []any {
+		var got []any
+		for _, raw := range asSlice(ConvertToStaticRanklist(source)["rows"]) {
+			row := asMap(raw)
+			got = append(got, array(asMap(row["user"])["id"], asMap(asSlice(row["rankValues"])[0])["rank"]))
+		}
+		return got
+	}
+	assertJSONEqual(t, ranks(), array(array("early", 1), array("same", 1), array("late", 3), array("lower", 4)))
+	for _, config := range []map[string]any{{}, {"sortCriteria": array()}, {"sortCriteria": array("lastAccepted.asc")}} {
+		sorter["config"] = config
+		assertJSONEqual(t, ranks(), array(array("early", 1), array("same", 1), array("late", 1), array("lower", 4)))
+	}
+}
+
 func TestTimelineReplayAndInclusiveFilter(t *testing.T) {
 	rows := []map[string]any{
 		makeRow("a", nil, array(

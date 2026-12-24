@@ -17,14 +17,19 @@ from standard_ranklist_utils import diagnose_ranklist, format_time_duration, pat
 
 format_time_duration([1.5, "h"], "min")  # 90
 resolve_text({"fallback": "English", "zh-CN": "中文"}, ["zh-CN"])  # 中文
-sort_rows(ranklist["rows"], {**ranklist["sorter"]["config"], "version": ranklist["version"]})
+sorter = ranklist.get("sorter") or {}
+if sorter.get("algorithm") == "ICPC":
+    sort_rows(ranklist["rows"], {**sorter["config"], "version": ranklist["version"]})
+elif sorter.get("algorithm") == "score":
+    criteria = sorter["config"].get("sortCriteria", ["scoreValue.desc"])
+    sort_rows(ranklist["rows"], {"sortCriteria": criteria})
 diagnostics = diagnose_ranklist(ranklist)
 patched = patch_ranklist(ranklist, {"type": "srk-patch", "version": 1, "operations": []})
 ```
 
-## SRK 0.4.0
+## SRK 0.4.x
 
-The 0.4.0 utilities also accept 0.3.x ranklists. Existing tuple durations remain valid.
+The 0.4.x utilities also accept 0.3.x ranklists. Existing tuple durations remain valid.
 For fractional seconds in new strings, prefer groups of three digits, e.g. `0:00:00.100`
 for 100 ms. Shorter forms such as `0:00:00.1` parse to the same value.
 
@@ -61,11 +66,15 @@ for 100 ms. Shorter forms such as `0:00:00.1` parse to the same value.
 - `regenerate_rows_by_incremental_solutions`: Apply incremental solution tetrads to existing rows and re-sort them.
 - `convert_to_static_ranklist`: Add precomputed per-series rank values and segment indexes to each row.
 
-ICPC sorting in SRK 0.4.0 and standalone row sorting default to `scoreValue.desc`, `scoreTime.asc`, then `lastAccepted.asc`.
+ICPC sorting from SRK 0.4.0 and standalone row sorting default to `scoreValue.desc`, `scoreTime.asc`, then `lastAccepted.asc`.
 Earlier ranklists default to the first two. An explicit list sets both order and tie criteria.
 The last acceptance is the latest first AC or FB across solved problems, excluding frozen results and
-repeat submissions. Static conversion preserves row order. The `score` sorter ties rows with equal
-score values regardless of time.
+repeat submissions.
+
+The `score` sorter defaults to `["scoreValue.desc"]`. From SRK 0.4.1, set `sorter.config.sortCriteria`
+to `["scoreValue.desc", "scoreTime.asc"]` to break ties by stored total time at full precision.
+Only these two criteria are supported. Missing time counts as zero. Static conversion preserves
+row order and uses the selected criteria for ties in every series.
 
 Replay counts frozen submissions on unresolved problems. When a problem is solved, a previous `?`
 incurs no penalty by default. Omitting `?` from an explicit `noPenaltyResults` list makes it count.

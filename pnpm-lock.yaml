@@ -27,8 +27,8 @@ importers:
         version: 1.0.2
     devDependencies:
       '@algoux/standard-ranklist':
-        specifier: ^0.4.0
-        version: 0.4.0
+        specifier: ^0.4.1
+        version: 0.4.1
       '@types/node':
         specifier: ^16.18.38
         version: 16.18.38
@@ -70,8 +70,8 @@ packages:
     engines: {node: '>=0.10.0'}
     dev: true
 
-  /@algoux/standard-ranklist@0.4.0:
-    resolution: {integrity: sha512-bWs+7Ay7446aAT4p5iZtMSz4tX8viWqzkC8sskFYvaPqsiEJy+Mqex15HM0yvwQoNLuvyeWKebygaXdZkqFmWA==}
+  /@algoux/standard-ranklist@0.4.1:
+    resolution: {integrity: sha512-YtYApHkVPNB25oOSTDhrV71rVi0CW8sPDchEYQXsrZk3UL/niWP/QfnzmFuDRxuMJ4e2UH7qDy713sJlbIlySw==}
     dev: true
 
   /@esbuild/aix-ppc64@0.23.1:

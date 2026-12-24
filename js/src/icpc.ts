@@ -12,7 +12,13 @@ const legacy: NonNullable<Config['sortCriteria']> = ['scoreValue.desc', 'scoreTi
 const current: NonNullable<Config['sortCriteria']> = [...legacy, 'lastAccepted.asc'];
 
 export function ranklistSortOptions(ranklist: srk.Ranklist): SortOptions {
-  if (ranklist.sorter?.algorithm === 'score') return { sortCriteria: ['scoreValue.desc'] };
+  if (ranklist.sorter?.algorithm === 'score') {
+    const criteria = ranklist.sorter.config?.sortCriteria;
+    if (Array.isArray(criteria) && criteria.length && criteria.every((key) => legacy.includes(key))) {
+      return { sortCriteria: criteria };
+    }
+    return { sortCriteria: ['scoreValue.desc'] };
+  }
   return ranklist.sorter?.algorithm === 'ICPC'
     ? { ...ranklist.sorter.config, version: ranklist.version }
     : { sortCriteria: legacy };

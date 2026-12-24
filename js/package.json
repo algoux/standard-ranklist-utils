@@ -1,6 +1,6 @@
 {
   "name": "@algoux/standard-ranklist-utils",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "author": "bLue",
   "keywords": [
     "standard ranklist",
@@ -38,7 +38,7 @@
     "textcolor": "^1.0.2"
   },
   "devDependencies": {
-    "@algoux/standard-ranklist": "^0.4.0",
+    "@algoux/standard-ranklist": "^0.4.1",
     "@types/node": "^16.18.38",
     "@typescript-eslint/eslint-plugin": "^5.61.0",
     "@typescript-eslint/parser": "^5.61.0",
@@ -52,7 +52,7 @@
     "typescript": "^4.9.5"
   },
   "peerDependencies": {
-    "@algoux/standard-ranklist": "^0.4.0"
+    "@algoux/standard-ranklist": "^0.4.1"
   },
   "license": "MIT",
   "repository": {

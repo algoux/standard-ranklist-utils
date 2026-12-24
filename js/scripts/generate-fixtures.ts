@@ -268,15 +268,10 @@ const diagnosticsPatchedRanklist = patchRanklist(diagnosticsPatchRanklist, diagn
 const originalWarn = console.warn;
 console.warn = () => {};
 
-function rankCase(
-  version: string,
-  config: srk.SorterICPC['config'],
-  inputRows: srk.RanklistRow[],
-  algorithm: 'ICPC' | 'score' = 'ICPC',
-) {
+function rankCase(version: string, sorter: srk.Sorter, inputRows: srk.RanklistRow[]) {
   const input = makeRanklist({
     version,
-    sorter: { algorithm, config },
+    sorter,
     series: [{ rule: { preset: 'ICPC', options: { count: { value: [1] } } }, segments: [{ title: 'Gold' }] }],
     rows: inputRows,
   });
@@ -313,19 +308,20 @@ const minuteRows = [
   minuteRow('below', [89999999999, 'ns']),
   minuteRow('exact', [1, 'm']),
 ];
+const icpc = (config: srk.SorterICPC['config']): srk.SorterICPC => ({ algorithm: 'ICPC', config });
 const srk040 = [
-  rankCase('0.4.0', {}, [
+  rankCase('0.4.0', { algorithm: 'score', config: {} }, [
     makeRow('late', { value: 1, time: [2, 'min'] }),
     makeRow('zero'),
     makeRow('early', { value: 1, time: '0:01:00' }),
-  ], 'score'),
-  rankCase('0.3.14', {}, mixedRows),
-  rankCase('0.4.0', {}, mixedRows),
-  rankCase('0.4.0', { sortCriteria: ['scoreValue.desc', 'scoreTime.asc'] }, mixedRows),
-  rankCase('0.4.0', { sortCriteria: ['lastAccepted.asc', 'scoreValue.desc'] }, mixedRows),
-  rankCase('0.4.0', { timePrecision: 'min', rankingTimePrecision: 'min' }, minuteRows),
-  rankCase('0.4.0', { timePrecision: 'min', rankingTimePrecision: 'm', rankingTimeRounding: 'ceil' }, minuteRows),
-  rankCase('0.4.0', { timePrecision: 'min', rankingTimePrecision: 'min', rankingTimeRounding: 'round' }, minuteRows),
+  ]),
+  rankCase('0.3.14', icpc({}), mixedRows),
+  rankCase('0.4.0', icpc({}), mixedRows),
+  rankCase('0.4.0', icpc({ sortCriteria: ['scoreValue.desc', 'scoreTime.asc'] }), mixedRows),
+  rankCase('0.4.0', icpc({ sortCriteria: ['lastAccepted.asc', 'scoreValue.desc'] }), mixedRows),
+  rankCase('0.4.0', icpc({ timePrecision: 'min', rankingTimePrecision: 'min' }), minuteRows),
+  rankCase('0.4.0', icpc({ timePrecision: 'min', rankingTimePrecision: 'm', rankingTimeRounding: 'ceil' }), minuteRows),
+  rankCase('0.4.0', icpc({ timePrecision: 'min', rankingTimePrecision: 'min', rankingTimeRounding: 'round' }), minuteRows),
 ];
 
 const fixtures = {

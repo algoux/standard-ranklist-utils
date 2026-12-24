@@ -151,6 +151,10 @@ _CURRENT = (*_LEGACY, "lastAccepted.asc")
 def _ranklist_sort_options(ranklist: dict[str, Any]) -> dict[str, Any]:
     sorter = ranklist.get("sorter") or {}
     if sorter.get("algorithm") == "score":
+        config = sorter.get("config")
+        criteria = config.get("sortCriteria") if isinstance(config, dict) else None
+        if isinstance(criteria, (list, tuple)) and criteria and all(key in _LEGACY for key in criteria):
+            return {"sortCriteria": criteria}
         return {"sortCriteria": ("scoreValue.desc",)}
     if sorter.get("algorithm") != "ICPC":
         return {"sortCriteria": _LEGACY}

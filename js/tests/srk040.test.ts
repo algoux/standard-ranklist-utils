@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type * as srk from '@algoux/standard-ranklist';
+import { ranklistSortOptions } from '../src/icpc';
 import {
   convertToStaticRanklist,
   diagnoseRanklist,
@@ -293,6 +294,29 @@ test('score-only rankings ignore penalties in every series', () => {
       ranked.rows.map((row) => row.rankValues[column].rank),
       [1, 1, 3],
     );
+  }
+});
+
+test('score criteria use stored seconds for ordering and ties across series', () => {
+  const r = sample({}, '0.4.1');
+  r.rows.push({ ...r.rows[0], user: { ...r.rows[0].user, id: 'd', organization: 'd' } });
+  r.rows[0].score = { value: 140, time: [62, 's'] };
+  r.rows[1].score = { value: 140, time: '0:01:01' };
+  r.rows[2].score = { value: 140, time: [61, 's'] };
+  r.rows[1].statuses[0] = { result: 'AC', time: [60, 's'] };
+  r.rows[1].statuses[1] = { result: 'RJ', score: 40 };
+  r.sorter = { algorithm: 'score', config: { sortCriteria: ['scoreValue.desc', 'scoreTime.asc'] } };
+  const rows = sortRows([...r.rows], ranklistSortOptions(r));
+  assert.deepEqual(rows.map((row) => row.user.id), ['b', 'c', 'a', 'd']);
+  const ranked = convertToStaticRanklist({ ...r, rows });
+  for (const column of r.series.keys()) {
+    assert.deepEqual(ranked.rows.map((row) => row.rankValues[column].rank), [1, 1, 3, 4]);
+  }
+  assert.equal(ranked.rows[0].statuses[1].score, 40);
+  assert.deepEqual(ranked.rows[2].score.time, [62, 's']);
+  for (const config of [{}, { sortCriteria: [] }, { sortCriteria: ['lastAccepted.asc'] }]) {
+    r.sorter = { algorithm: 'score', config } as srk.SorterScore;
+    assert.deepEqual(convertToStaticRanklist(r).rows.map((row) => row.rankValues[0].rank), [1, 1, 1, 4]);
   }
 });
 

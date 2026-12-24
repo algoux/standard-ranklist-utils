@@ -688,6 +688,28 @@ def test_replay_version_and_sorter():
         assert [row["rankValues"][0]["rank"] for row in convert_to_static_ranklist(source)["rows"]] == expected
 
 
+def test_score_sort_criteria():
+    config = {"sortCriteria": ["scoreValue.desc", "scoreTime.asc"]}
+    source = make_ranklist(
+        version="0.4.1",
+        sorter={"algorithm": "score", "config": config},
+        rows=[
+            make_row("late", {"value": 140, "time": [62, "s"]}),
+            make_row("early", {"value": 140, "time": "0:01:01"}, [{"result": "AC", "time": [60, "s"]}]),
+            make_row("same", {"value": 140, "time": [61, "s"]}),
+            make_row("lower", {"value": 100, "time": [1, "s"]}),
+        ],
+    )
+    sort_rows(source["rows"], _ranklist_sort_options(source))
+    rows = convert_to_static_ranklist(source)["rows"]
+    assert [row["user"]["id"] for row in rows] == ["early", "same", "late", "lower"]
+    assert [row["rankValues"][0]["rank"] for row in rows] == [1, 1, 3, 4]
+    for fallback in ({}, {"sortCriteria": []}, {"sortCriteria": ["lastAccepted.asc"]}):
+        source["sorter"]["config"] = fallback
+        rows = convert_to_static_ranklist(source)["rows"]
+        assert [row["rankValues"][0]["rank"] for row in rows] == [1, 1, 1, 4]
+
+
 def test_timeline_replay_and_inclusive_filter():
     rows = [
         make_row(

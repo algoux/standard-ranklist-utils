@@ -22,7 +22,7 @@ Install the 0.4.x specification package alongside the JavaScript utilities for T
 All three utilities read both 0.3.x and 0.4.x documents. Time values support tuples and signed
 `H:MM:SS[.fraction]` strings. Prefer three, six or nine fractional digits when writing strings.
 
-The `score` sorter assigns the same rank to equal scores, regardless of time. For ICPC replay, frozen attempts
+By default, the `score` sorter assigns the same rank to equal scores. For ICPC replay, frozen attempts
 remain visible on unsolved problems. Once a problem is solved, attempts marked `?` are excluded from penalty
 and effective attempts by default. A custom `noPenaltyResults` list that omits `?` makes them count.
 These fixes can change calculated results for older documents affected by either issue.

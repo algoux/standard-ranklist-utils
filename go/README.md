@@ -7,7 +7,7 @@ Supported srk versions: `>=0.3.0 <0.5.0`.
 ## Install
 
 ```shell
-go get github.com/algoux/standard-ranklist-utils/go@v0.4.0
+go get github.com/algoux/standard-ranklist-utils/go@v0.4.1
 ```
 
 ## Usage Sample
@@ -29,9 +29,9 @@ func main() {
 The map-based helpers mirror srk JSON closely. When using exported Go structs such as `RanklistRow`, convert them with
 `RanklistRowToMap` or `RanklistRowsToMaps` before passing them to ranklist helpers.
 
-## SRK 0.4.0
+## SRK 0.4.x
 
-The 0.4.0 utilities also accept 0.3.x ranklists. Existing tuple durations remain valid.
+The 0.4.x utilities also accept 0.3.x ranklists. Existing tuple durations remain valid.
 For fractional seconds in new strings, prefer groups of three digits, e.g. `0:00:00.100`
 for 100 ms. Shorter forms such as `0:00:00.1` parse to the same value.
 
@@ -69,11 +69,17 @@ for 100 ms. Shorter forms such as `0:00:00.1` parse to the same value.
 - `RegenerateRowsByIncrementalSolutions`: Apply incremental solution tetrads to existing rows and re-sort them.
 - `ConvertToStaticRanklist`: Add precomputed per-series rank values and segment indexes to each row.
 
-ICPC sorting in SRK 0.4.0 and standalone row sorting default to `scoreValue.desc`, `scoreTime.asc`, then `lastAccepted.asc`.
+ICPC sorting from SRK 0.4.0 and standalone row sorting default to `scoreValue.desc`, `scoreTime.asc`, then `lastAccepted.asc`.
 Earlier ranklists default to the first two. An explicit list sets both order and tie criteria.
 The last acceptance is the latest first AC or FB across solved problems, excluding frozen results and
-repeat submissions. Static conversion preserves row order. The `score` sorter ties rows with equal
-score values regardless of time.
+repeat submissions.
+
+The `score` sorter defaults to `["scoreValue.desc"]`. From SRK 0.4.1, set `sorter.config.sortCriteria`
+to `["scoreValue.desc", "scoreTime.asc"]` to break ties by stored total time without rounding.
+Only these two criteria are supported. Missing time counts as zero. Static conversion preserves
+row order and uses the selected criteria for ties in every series. When calling `SortRows` directly,
+pass the score criteria explicitly, including the default if the field was omitted. The `float64`
+comparison cannot distinguish every pair of adjacent nanoseconds beyond `2^53` ns (about 104 days).
 
 Replay counts frozen submissions on unresolved problems. When a problem is solved, a previous `?`
 incurs no penalty by default. Omitting `?` from an explicit `noPenaltyResults` list makes it count.

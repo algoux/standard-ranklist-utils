@@ -2,12 +2,12 @@
 
 JavaScript and TypeScript utilities for Standard Ranklist (srk).
 
-Supported SRK documents span `>=0.3.0 <0.5.0`. Install the 0.4.x specification package for TypeScript declarations, including when reading 0.3.x documents.
+Supported SRK documents span `>=0.3.0 <0.5.0`. Install the `^0.4.1` specification package for TypeScript declarations, including when reading 0.3.x documents.
 
 ## Install
 
 ```shell
-npm i -S @algoux/standard-ranklist@^0.4.0 @algoux/standard-ranklist-utils@^0.4.0
+npm i -S @algoux/standard-ranklist@^0.4.1 @algoux/standard-ranklist-utils@^0.4.1
 ```
 
 ## Usage Sample
@@ -26,6 +26,8 @@ formatTimeDuration([1.5, 'h'], 'min'); // 90
 resolveText({ fallback: 'English', 'zh-CN': '中文' }, ['zh-CN']); // 中文
 if (ranklist.sorter?.algorithm === 'ICPC') {
   sortRows(ranklist.rows, { ...ranklist.sorter.config, version: ranklist.version });
+} else if (ranklist.sorter?.algorithm === 'score') {
+  sortRows(ranklist.rows, { sortCriteria: ranklist.sorter.config.sortCriteria ?? ['scoreValue.desc'] });
 }
 diagnoseRanklist(ranklist); // structured diagnostics for srk completeness/correctness
 patchRanklist(ranklist, {
@@ -71,7 +73,7 @@ represent 100 ms.
 - `canRegenerateRanklist`: Check whether a ranklist version and sorter support ICPC regeneration.
 - `getSortedCalculatedRawSolutions`: Extract and sort a submission timeline from ranklist rows.
 - `filterSolutionsUntil`: Keep only solutions submitted at or before a given contest time.
-- `sortRows`: Sort in place using `sortCriteria`. SRK 0.4.0 and standalone calls compare score, total penalty and last effective acceptance by default. Pass the SRK version to retain the two-level default before 0.4.0.
+- `sortRows`: Sort in place using `sortCriteria`. ICPC ranklists from SRK 0.4.0 and standalone calls compare score, total penalty and last effective acceptance by default. Pass the SRK version to retain the two-level default before 0.4.0.
 - `calculateProblemStatistics`: Calculate accepted/submitted totals from the result and tries in each status summary.
 - `regenerateRanklistBySolutions`: Rebuild rows, scores, sorting, and problem statistics from solution tetrads.
 - `regenerateRowsByIncrementalSolutions`: Apply incremental solution tetrads to existing rows and re-sort them.
@@ -79,7 +81,13 @@ represent 100 ms.
 
 #### Compatibility notes
 
-The `score` sorter ties rows on score alone. In ICPC replay, unresolved `?` attempts remain visible on unsolved
+The `score` sorter defaults to `["scoreValue.desc"]`. From SRK 0.4.1, set `sorter.config.sortCriteria`
+to `["scoreValue.desc", "scoreTime.asc"]` to break ties by stored total time without rounding.
+Only these two criteria are supported. Missing time counts as zero. Static conversion preserves
+row order and uses the selected criteria for ties in every series. For nanosecond comparisons,
+JavaScript cannot distinguish every pair of adjacent nanoseconds beyond `2^53` ns (about 104 days).
+
+In ICPC replay, unresolved `?` attempts remain visible on unsolved
 problems. On the first AC or FB, the default `noPenaltyResults` excludes `?` from effective attempts and penalty.
 These corrections also apply to 0.3.x documents. To count frozen attempts, omit `?` from an explicit
 `noPenaltyResults` list.

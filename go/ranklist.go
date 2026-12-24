@@ -270,7 +270,17 @@ var currentCriteria = []string{"scoreValue.desc", "scoreTime.asc", "lastAccepted
 func ranklistSortOptions(ranklist map[string]any) map[string]any {
 	sorter := asMap(ranklist["sorter"])
 	if sorter["algorithm"] == "score" {
-		return map[string]any{"sortCriteria": []string{"scoreValue.desc"}}
+		criteria := asSlice(asMap(sorter["config"])["sortCriteria"])
+		for _, key := range criteria {
+			if !slices.Contains(legacyCriteria, stringValue(key)) {
+				criteria = nil
+				break
+			}
+		}
+		if len(criteria) == 0 {
+			criteria = []any{"scoreValue.desc"}
+		}
+		return map[string]any{"sortCriteria": criteria}
 	}
 	if sorter["algorithm"] != "ICPC" {
 		return map[string]any{"sortCriteria": legacyCriteria}
